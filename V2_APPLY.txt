@@ -1,0 +1,28 @@
+HOTEL GREENLAND BOOKING V2
+
+Apply in Codespaces from /workspaces/greenland:
+
+1. Upload greenland-booking-v2.zip into the repo root.
+2. Run:
+   unzip -o greenland-booking-v2.zip -d .
+   rm greenland-booking-v2.zip
+   npm run build
+
+3. If the build passes:
+   git add .
+   git commit -m "Upgrade booking flow to V2"
+   git push origin main
+
+Included:
+- 12:00 PM check-in / 10:00 AM check-out
+- 3-step booking wizard
+- 5-photo sliders for Deluxe and Super Deluxe
+- up to 10 rooms and up to 30 guests, while enforcing max 3 guests/room
+- mandatory email
+- adults 18+, children 7-17, children under 7 counts
+- breakfast add-on with Admin-configurable per-person/per-night price
+- non-refundable terms acceptance
+- mobile validation auto-scrolls to missing/invalid field
+- public room availability counts hidden
+- Razorpay Payment ID becomes the primary visible Booking ID after confirmation
+- internal GL reference remains as a secondary system reference

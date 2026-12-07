@@ -1,5 +1,5 @@
 import { withClient, ensureSchema, expireOldHolds } from '../../../lib/db.js';
-import { quoteRoom } from '../../../lib/pricing.js';
+import { quoteRoom, getBreakfastPrice } from '../../../lib/pricing.js';
 import { enforceRateLimit, safeApiError } from '../../../lib/security.js';
 
 export const runtime = 'nodejs';
@@ -21,9 +21,12 @@ export async function GET(request) {
         message:'Too many availability checks. Please wait a minute and try again.'
       });
       await expireOldHolds(client);
-      const deluxe = await quoteRoom(client,{...input,roomType:'deluxe'});
-      const superDeluxe = await quoteRoom(client,{...input,roomType:'super_deluxe'});
-      return { deluxe, superDeluxe };
+      const [deluxe, superDeluxe, breakfastPrice] = await Promise.all([
+        quoteRoom(client,{...input,roomType:'deluxe'}),
+        quoteRoom(client,{...input,roomType:'super_deluxe'}),
+        getBreakfastPrice(client)
+      ]);
+      return { deluxe, superDeluxe, breakfastPrice };
     });
 
     return Response.json(data,{headers:{'Cache-Control':'no-store'}});
