@@ -66,7 +66,11 @@ export default function BookingDetailsPage(){
     return breakfastPrice*Number(quote.guestCount||0)*Number(quote.nightCount||0);
   },[guest.breakfast,breakfastPrice,quote]);
 
-  const finalTotal=Number(quote?.total||0)+breakfastTotal;
+  const roomSubtotal=Number(quote?.total||0);
+  const gstAmount=Math.round((roomSubtotal*0.05 + Number.EPSILON)*100)/100;
+  const bookingTotal=Math.round((roomSubtotal+gstAmount+breakfastTotal + Number.EPSILON)*100)/100;
+  const advanceDue=Math.round((bookingTotal*0.30 + Number.EPSILON)*100)/100;
+  const balanceAtCheckIn=Math.round((bookingTotal-advanceDue + Number.EPSILON)*100)/100;
 
   function jumpTo(id){
     setTimeout(()=>{
@@ -119,7 +123,7 @@ export default function BookingDetailsPage(){
       });
       const data=await r.json();
       if(!r.ok) throw new Error(data.error||'Could not start booking');
-      if(Number(data.amountRupees)!==Number(finalTotal)) throw new Error('Payment amount changed. Please go back and review the updated total.');
+      if(Math.round(Number(data.amountRupees)*100)!==Math.round(Number(advanceDue)*100)) throw new Error('Advance amount changed. Please go back and review the updated total.');
 
       const ok=await loadRazorpay();
       if(!ok) throw new Error('Could not load Razorpay Checkout.');
@@ -264,18 +268,22 @@ export default function BookingDetailsPage(){
         <aside className="card">
           <div className="eyebrow">Price & payment</div>
           <div className="breakdown">
-            <div className="breakdown-row"><span>Room stay</span><strong>{money(quote.total)}</strong></div>
+            <div className="breakdown-row"><span>Room charges (before GST)</span><strong>{money(roomSubtotal)}</strong></div>
+            <div className="breakdown-row"><span>GST @ 5%</span><strong>{money(gstAmount)}</strong></div>
             {guest.breakfast&&<div className="breakdown-row"><span>Breakfast</span><strong>{money(breakfastTotal)}</strong></div>}
-            <div className="breakdown-row"><span>Total payable</span><strong>{money(finalTotal)}</strong></div>
+            <div className="breakdown-row"><span>Total booking value</span><strong>{money(bookingTotal)}</strong></div>
+            <div className="breakdown-row"><span>Advance payable now (30%)</span><strong>{money(advanceDue)}</strong></div>
+            <div className="breakdown-row"><span>Balance at check-in (70%)</span><strong>{money(balanceAtCheckIn)}</strong></div>
           </div>
 
-          <div className="notice">Full payment only. Confirmed website bookings are <strong>non-refundable</strong>.</div>
+          <div className="notice">Pay only <strong>30% advance online</strong> to confirm the booking. The remaining <strong>70% is payable at check-in</strong>. Confirmed website bookings are <strong>non-refundable</strong>.</div>
 
           <div id="field-terms" style={{marginTop:16,padding:16,border:'1px solid rgba(17,33,31,.13)',borderRadius:14}}>
             <strong>Booking terms</strong>
             <ul style={{paddingLeft:20,lineHeight:1.6,color:'#53605c',fontSize:14}}>
               <li>Check-in is 12:00 PM and check-out is 10:00 AM.</li>
-              <li>Full payment is required online and confirmed bookings are non-refundable.</li>
+              <li>30% of the GST-inclusive booking total is payable online as advance; the remaining 70% is due at check-in.</li>
+              <li>The confirmed booking and advance payment are non-refundable.</li>
               <li>A valid government-issued photo ID is required for adult guests at check-in.</li>
               <li>The declared guest count must be accurate and may not exceed 3 guests per room.</li>
               <li>The room category is confirmed; a specific room number is assigned by the hotel.</li>
@@ -291,8 +299,8 @@ export default function BookingDetailsPage(){
           </div>
 
           <div className="summary-bar" style={{marginTop:18}}>
-            <div><div style={{opacity:.72,fontSize:12}}>Total payable</div><strong>{money(finalTotal)}</strong></div>
-            <button className="btn" style={{background:'white',color:'#123f3a'}} onClick={pay} disabled={loading}>{loading?'Please wait…':`Pay ${money(finalTotal)}`}</button>
+            <div><div style={{opacity:.72,fontSize:12}}>Advance payable now</div><strong>{money(advanceDue)}</strong><div style={{opacity:.68,fontSize:11,marginTop:2}}>Balance {money(balanceAtCheckIn)} at check-in</div></div>
+            <button className="btn" style={{background:'white',color:'#123f3a'}} onClick={pay} disabled={loading}>{loading?'Please wait…':`Pay 30% · ${money(advanceDue)}`}</button>
           </div>
         </aside>
       </div>}

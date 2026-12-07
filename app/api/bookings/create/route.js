@@ -7,7 +7,11 @@ import { normalizeIndianPhone } from '../../../../lib/stay-rules.js';
 
 export const runtime = 'nodejs';
 
+const GST_RATE = 5;
+const ADVANCE_PERCENT = 30;
+
 function makeCode(){ return `GL-${crypto.randomBytes(10).toString('hex').toUpperCase()}`; }
+function money2(value){ return Math.round((Number(value) + Number.EPSILON) * 100) / 100; }
 
 export async function POST(request) {
   let bookingId=null;
@@ -68,31 +72,58 @@ export async function POST(request) {
         if (!quote.available) throw clientError('Those rooms have just sold out. Please search again.');
 
         const breakfastUnitPrice=await getBreakfastPrice(client);
-        const breakfastTotal=breakfastSelected ? breakfastUnitPrice*quote.guestCount*quote.nightCount : 0;
-        const paymentDue=quote.total+breakfastTotal;
+        const breakfastTotal=breakfastSelected
+          ? money2(breakfastUnitPrice*quote.guestCount*quote.nightCount)
+          : 0;
 
-        if (!Number.isInteger(paymentDue) || paymentDue <= 0) throw new Error('Invalid server-calculated payment amount.');
+        // Admin room/extra-person rates are PRE-GST.
+        // GST is applied only to room-related charges, as requested.
+        const roomSubtotal=money2(quote.total);
+        const gstAmount=money2(roomSubtotal*(GST_RATE/100));
+        const bookingTotal=money2(roomSubtotal+gstAmount+breakfastTotal);
+
+        // Only 30% is collected online. Remaining 70% is due at check-in.
+        const advanceDue=money2(bookingTotal*(ADVANCE_PERCENT/100));
+        const balanceAtCheckIn=money2(bookingTotal-advanceDue);
+
+        if (!Number.isFinite(bookingTotal) || bookingTotal <= 0) throw new Error('Invalid server-calculated booking total.');
+        if (!Number.isFinite(advanceDue) || advanceDue <= 0) throw new Error('Invalid server-calculated advance amount.');
 
         await client.query(`
           INSERT INTO bookings(
             id,code,check_in,check_out,room_type,room_count,guest_count,extra_guest_count,
             guest_name,guest_phone,guest_email,nightly_total,payment_mode,payment_due,status,expires_at,notes,
             adults_count,children_7_17_count,children_under_7_count,
-            breakfast_selected,breakfast_unit_price,breakfast_total,terms_accepted_at
+            breakfast_selected,breakfast_unit_price,breakfast_total,terms_accepted_at,
+            room_subtotal,gst_rate,gst_amount,advance_percent
           ) VALUES(
-            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'full',$13,'HOLD',now()+interval '20 minutes',$14,
-            $15,$16,$17,$18,$19,$20,now()
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'advance',$13,'HOLD',now()+interval '20 minutes',$14,
+            $15,$16,$17,$18,$19,$20,now(),
+            $21,$22,$23,$24
           )
         `,[
           bookingId,code,body.checkIn,body.checkOut,body.roomType,quote.roomCount,quote.guestCount,quote.extraGuestCount,
-          guestName,guestPhone,guestEmail,paymentDue,paymentDue,notes||null,
-          adults,children7to17,childrenUnder7,breakfastSelected,breakfastUnitPrice,breakfastTotal
+          guestName,guestPhone,guestEmail,bookingTotal,advanceDue,notes||null,
+          adults,children7to17,childrenUnder7,breakfastSelected,breakfastUnitPrice,breakfastTotal,
+          roomSubtotal,GST_RATE,gstAmount,ADVANCE_PERCENT
         ]);
 
         await client.query('COMMIT');
         return {
-          quote:{...quote,roomTotal:quote.total,breakfastSelected,breakfastUnitPrice,breakfastTotal,total:paymentDue},
-          paymentDue
+          quote:{
+            ...quote,
+            roomSubtotal,
+            gstRate:GST_RATE,
+            gstAmount,
+            breakfastSelected,
+            breakfastUnitPrice,
+            breakfastTotal,
+            total:bookingTotal,
+            advancePercent:ADVANCE_PERCENT,
+            advanceDue,
+            balanceAtCheckIn
+          },
+          paymentDue:advanceDue
         };
       } catch (e) {
         await client.query('ROLLBACK');
@@ -110,6 +141,9 @@ export async function POST(request) {
           room_type:body.roomType,
           check_in:body.checkIn,
           check_out:body.checkOut,
+          payment_type:'30_percent_advance',
+          booking_total:String(created.quote.total),
+          balance_at_checkin:String(created.quote.balanceAtCheckIn),
           breakfast:breakfastSelected?'yes':'no'
         }
       });

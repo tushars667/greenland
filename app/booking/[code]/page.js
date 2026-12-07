@@ -11,7 +11,9 @@ export default async function BookingPage({params}){
   if(error) return <div className="shell"><div className="receipt-page"><div className="error">{error}</div></div></div>;
   if(!booking) return <div className="shell"><div className="receipt-page"><h2>Booking not found</h2></div></div>;
 
-  const balance=Math.max(0,Number(booking.nightly_total)-Number(booking.amount_paid));
+  const bookingTotal=Number(booking.nightly_total||0);
+  const advancePaid=Number(booking.amount_paid||0);
+  const balance=Math.max(0,Math.round((bookingTotal-advancePaid+Number.EPSILON)*100)/100);
   const publicRef=publicBookingReference(booking);
 
   return <div className="shell"><div className="receipt-page">
@@ -27,9 +29,12 @@ export default async function BookingPage({params}){
       <div><div className="muted">Check-out</div><strong>{formatCheckOut(booking.check_out)}</strong></div>
       <div><div className="muted">Guests</div><strong>{guestAgeSummary(booking)}</strong></div>
       <div><div className="muted">Breakfast</div><strong>{booking.breakfast_selected?`Included · ${money(booking.breakfast_total)}`:'Not selected'}</strong></div>
-      <div><div className="muted">Booking total</div><strong>{money(booking.nightly_total)}</strong></div>
-      <div><div className="muted">Paid</div><strong>{money(booking.amount_paid)}</strong></div>
-      <div><div className="muted">Balance at hotel</div><strong>{money(balance)}</strong></div>
+      <div><div className="muted">Room charges before GST</div><strong>{money(booking.room_subtotal||0)}</strong></div>
+      <div><div className="muted">GST @ {Number(booking.gst_rate||0)}%</div><strong>{money(booking.gst_amount||0)}</strong></div>
+      <div><div className="muted">Booking total</div><strong>{money(bookingTotal)}</strong></div>
+      <div><div className="muted">Advance paid online ({Number(booking.advance_percent||30)}%)</div><strong>{money(advancePaid)}</strong></div>
+      <div><div className="muted">Balance due at check-in</div><strong>{money(balance)}</strong></div>
+      <div><div className="muted">Payment plan</div><strong>30% advance · 70% at check-in</strong></div>
       <div><div className="muted">Cancellation</div><strong>Non-refundable</strong></div>
     </div>
 

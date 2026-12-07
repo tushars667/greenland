@@ -1,0 +1,40 @@
+HOTEL GREENLAND BOOKING V2.1 - GST + 30% ADVANCE
+
+This is an OVERLAY for the V2 files you already extracted.
+
+New commercial logic:
+- Admin room/extra-person rates are treated as PRE-GST base rates.
+- 5% GST is added to room-related charges.
+- GST is displayed as SGST 2.5% + CGST 2.5% on the PDF.
+- Breakfast remains a separate add-on (no room GST is added to breakfast in this patch).
+- Booking total = room charges + 5% GST + selected breakfast.
+- Razorpay collects only 30% of booking total online.
+- Remaining 70% is shown as due at check-in.
+- Confirmed booking/advance remain non-refundable.
+- Money columns migrate to NUMERIC(12,2) so paise are preserved.
+
+PDF:
+- Reworked to match the supplied Hotel Greenland Tax Invoice layout.
+- Uses GSTIN 08BIGPP3262G2Z5 and State 08-Rajasthan from the supplied invoice.
+- Received = 30% advance.
+- Balance = amount due at check-in.
+
+Apply from /workspaces/greenland:
+
+unzip -o greenland-booking-v2.1-gst-advance.zip -d .
+rm greenland-booking-v2.1-gst-advance.zip
+
+npm ci
+npm run build
+
+If build passes:
+git add .
+git commit -m "Add 5 percent GST and 30 percent booking advance"
+git push origin main
+
+Example:
+Admin room rate: Rs. 1500
+5% GST: Rs. 75
+Booking total: Rs. 1575
+Online advance (30%): Rs. 472.50
+Balance at check-in: Rs. 1102.50

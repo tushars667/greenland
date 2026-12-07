@@ -65,10 +65,11 @@ export default function RoomsPage(){
           <div className="room-body">
             <div className="room-top">
               <div><div className="eyebrow">{q.roomName}</div><h3 style={{marginTop:8}}>{tagline}</h3><div className="muted">Double bed · Air conditioning · Private washroom · TV · Max 3 guests/room</div></div>
-              <div className="price-big">{money(q.total)}</div>
+              <div><div className="price-big">{money(Math.round((Number(q.total)*1.05+Number.EPSILON)*100)/100)}</div><div className="muted" style={{fontSize:11,textAlign:'right'}}>including 5% GST</div></div>
             </div>
             <div className="breakdown">
-              <div className="breakdown-row"><span>{q.roomCount} room(s) · {q.nightCount} night(s)</span><strong>{money(q.total)}</strong></div>
+              <div className="breakdown-row"><span>{q.roomCount} room(s) · {q.nightCount} night(s) · base</span><strong>{money(q.total)}</strong></div>
+              <div className="breakdown-row"><span>GST @ 5%</span><strong>{money(Math.round((Number(q.total)*0.05+Number.EPSILON)*100)/100)}</strong></div>
               {q.extraGuestCount>0&&<div className="breakdown-row"><span>3rd-guest charges</span><strong>Included</strong></div>}
             </div>
             {!q.available&&<div className="error" style={{marginBottom:12}}>Not available for this selected stay.</div>}
