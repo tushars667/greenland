@@ -238,7 +238,7 @@ export default function BookingDetailsPage(){
               <span className="muted">
                 {breakfastPrice>0
                   ? `${money(breakfastPrice)} per guest, per night · ${money(breakfastPrice*stay.guests*quote.nightCount)} total`
-                  : 'Breakfast price is currently ₹0. The hotel can update this from Admin.'}
+                  : 'Breakfast price is currently ₹0.'}
               </span>
             </span>
           </label>
