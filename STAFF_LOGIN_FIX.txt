@@ -1,0 +1,14 @@
+No staff password-length limit exists.
+
+This patch removes the unnecessary full booking-schema migration from staff login
+and gives staff login its own rate-limit table.
+
+Apply in repo root:
+unzip -o greenland-staff-login-fix.zip -d .
+rm greenland-staff-login-fix.zip
+npm run build
+
+If build passes:
+git add .
+git commit -m "Fix staff login schema dependency"
+git push origin main
