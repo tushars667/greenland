@@ -1,0 +1,18 @@
+ROOT CAUSE
+Staff login/logout used Response.json() and then response.cookies.set().
+Plain Web Response objects do not provide Next.js' cookies helper.
+The working admin login correctly uses NextResponse.json().
+
+FIX
+Staff login/logout now import NextResponse from next/server and use NextResponse.json().
+No staff password changes are required.
+
+APPLY
+unzip -o greenland-staff-cookie-fix.zip -d .
+rm greenland-staff-cookie-fix.zip
+npm run build
+
+Then:
+git add .
+git commit -m "Fix staff login session cookie"
+git push origin main

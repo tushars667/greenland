@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server';
 import { verifyStaffPassword, createStaffToken, staffCookieName } from '../../../../lib/staff-auth.js';
 import { withStaffClient, writeStaffAudit, enforceStaffLoginRateLimit } from '../../../../lib/staff-db.js';
 import { assertJsonRequest, assertSameOrigin } from '../../../../lib/security.js';
@@ -18,14 +19,21 @@ export async function POST(request){
     });
 
     const user=verifyStaffPassword(body.userKey,String(body.password || ''));
-    if(!user) return Response.json({error:'Wrong user or password.'},{status:401});
+    if(!user) return NextResponse.json(
+      {error:'Wrong user or password.'},
+      {status:401,headers:{'Cache-Control':'no-store'}}
+    );
 
     const token=createStaffToken(user);
-    const response=Response.json({ok:true,user:{key:user.key,name:user.name,role:user.role}});
+    const response=NextResponse.json(
+      {ok:true,user:{key:user.key,name:user.name,role:user.role}},
+      {headers:{'Cache-Control':'no-store'}}
+    );
+
     response.cookies.set(staffCookieName,token,{
       httpOnly:true,
       secure:process.env.NODE_ENV==='production',
-      sameSite:'lax',
+      sameSite:'strict',
       path:'/',
       maxAge:24*60*60
     });
@@ -39,10 +47,9 @@ export async function POST(request){
     return response;
   }catch(error){
     console.error('Staff login failed:',error);
-    return Response.json({
-      error:error.publicMessage || 'Could not sign in.'
-    },{
-      status:error.status || 500
-    });
+    return NextResponse.json(
+      {error:error.publicMessage || 'Could not sign in.'},
+      {status:error.status || 500,headers:{'Cache-Control':'no-store'}}
+    );
   }
 }
