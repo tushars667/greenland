@@ -101,3 +101,79 @@ body{margin:0}
 }
 .log-muted{font-size:11px;color:#66706c;margin-top:3px}
 .log-undone{color:#a33b32;font-weight:900;margin-top:4px}
+
+
+/* HMS-style room notation — VISUAL ONLY.
+   No room/status logic is changed. */
+.room-wrap{
+  position:relative;
+  height:98px;
+  overflow:visible;
+}
+
+/* Available room keeps the simple blue room circle. */
+.room-button{
+  position:relative;
+  z-index:2;
+}
+
+/* HR / NIGHT: inner room circle + separate outer stay ring. */
+.room-button.active{
+  background:#fff;
+  color:#17643f;
+  border:2px solid #218153;
+  box-shadow:
+    0 0 0 5px #fff,
+    0 0 0 7px #218153;
+}
+
+/* Small stay notation sits outside the lower-left of the ring,
+   matching the HMS ring treatment. */
+.room-wrap .room-tag{
+  position:absolute;
+  z-index:6;
+  top:61px;
+  left:-2px;
+  height:17px;
+  min-width:20px;
+  padding:0 4px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border:1px solid #b9e0c6;
+  border-radius:4px;
+  background:#fff;
+  color:#17643f;
+  font-size:9px;
+  line-height:15px;
+  font-weight:900;
+  letter-spacing:0;
+  text-transform:lowercase;
+  white-space:nowrap;
+  pointer-events:none;
+}
+
+/* Empty rooms have no notation text, so no marker is visible. */
+.room-wrap .room-tag:empty{
+  display:none;
+}
+
+/* Checked-out keeps its existing meaning, but uses the same
+   ring/marker language as the HMS visual system. */
+.room-button.co{
+  background:#fff;
+  color:#59635f;
+  border:2px solid #9ba9a1;
+  box-shadow:
+    0 0 0 5px #fff,
+    0 0 0 7px #9ba9a1;
+}
+
+.room-wrap .room-tag.co{
+  top:5px;
+  left:auto;
+  right:-3px;
+  color:#59635f;
+  border-color:#d8e2db;
+  text-transform:uppercase;
+}
