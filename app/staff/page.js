@@ -16,6 +16,7 @@ export default function StaffPage(){
   const [checking,setChecking]=useState(true);
   const [date,setDate]=useState(todayIST());
   const [rooms,setRooms]=useState({});
+  const [roomVisits,setRoomVisits]=useState({});
   const [notes,setNotes]=useState({deluxe:Array(8).fill(null),super_deluxe:Array(8).fill(null)});
   const [expenses,setExpenses]=useState(Array(12).fill(null));
   const [undo,setUndo]=useState(null);
@@ -30,7 +31,7 @@ export default function StaffPage(){
     const data=await r.json();
     if(!r.ok){setError(data.error||'Could not load.');setChecking(false);return;}
     setSession(data.user);
-    const roomMap={};for(const x of data.rooms||[]) roomMap[x.room_no]=x;setRooms(roomMap);
+    const roomMap={};for(const x of data.rooms||[]) roomMap[x.room_no]=x;setRooms(roomMap);setRoomVisits(data.visits||{});
     const nextNotes={deluxe:Array(8).fill(null),super_deluxe:Array(8).fill(null)};
     for(const x of data.notes||[]){if(nextNotes[x.category] && x.slot>=1 && x.slot<=8) nextNotes[x.category][x.slot-1]=x;}
     setNotes(nextNotes);
@@ -47,7 +48,7 @@ export default function StaffPage(){
       if(!r||!r.ok)return;
       const data=await r.json();
       const roomMap={};for(const x of data.rooms||[]) roomMap[x.room_no]=x;
-      setRooms(roomMap);setUndo(data.undo||null);
+      setRooms(roomMap);setRoomVisits(data.visits||{});setUndo(data.undo||null);
     },30000);
     return()=>clearInterval(id);
   },[session,date]);
@@ -133,7 +134,7 @@ export default function StaffPage(){
         <main className="staff-main">
           {error&&<div className="staff-error">{error}</div>}
           <h2 className="staff-section-title">Rooms</h2>
-          {FLOORS.map((floor,i)=><div className="room-floor" key={i}>{floor.map(roomNo=><Room key={roomNo} roomNo={roomNo} state={rooms[roomNo]} onClick={()=>clickRoom(roomNo)}/>)}</div>)}
+          {FLOORS.map((floor,i)=><div className="room-floor" key={i}>{floor.map(roomNo=><Room key={roomNo} roomNo={roomNo} state={rooms[roomNo]} visits={roomVisits[roomNo]||[]} onClick={()=>clickRoom(roomNo)}/>)}</div>)}
           <div className="staff-status">{saving?'Saving…':''}</div>
         </main>
 
@@ -175,9 +176,28 @@ function Login({error,onLogin}){
   </form></div>
 }
 
-function Room({roomNo,state,onClick}){
+function Room({roomNo,state,visits,onClick}){
   const status=state?.status||'';
-  return <div className="room-wrap"><button className={`room-button ${['HR','NIGHT'].includes(status)?'active':''} ${status==='CO'?'co':''}`} onClick={onClick}>{roomNo}</button><div className={`room-tag ${status==='CO'?'co':''}`}>{status==='HR'?'hr':status==='NIGHT'?'night':status==='CO'?'CO':''}</div></div>
+  const fallback=status==='HR'||status==='NIGHT'
+    ? [{kind:status,phase:'active'}]
+    : status==='CO'
+      ? [{kind:null,phase:'co'}]
+      : [];
+  const allVisits=Array.isArray(visits)&&visits.length?visits:fallback;
+  const visible=allVisits.slice(-3);
+
+  return <div className="room-wrap">
+    <button className="room-button hms-history-button" onClick={onClick} aria-label={`Room ${roomNo}`}>
+      <span className="room-ring-scene" aria-hidden="true">
+        {visible.map((visit,i)=><span key={`${roomNo}-${i}-${visit.started_at||''}`} className={`room-visit-ring room-visit-ring-${i} ring-${visit.phase==='co'?'co':'active'}`}>
+          {visit.kind&&<span className="room-ring-kind">{visit.kind==='HR'?'hr':'night'}</span>}
+          {visit.phase==='co'&&<span className="room-ring-co">CO</span>}
+        </span>)}
+        <strong className="ring-room-number">{roomNo}</strong>
+        {allVisits.length>3&&<span className="ring-overflow">+{allVisits.length-3}</span>}
+      </span>
+    </button>
+  </div>
 }
 
 function RoomModal({modal,setModal,saving,onConfirm}){
@@ -221,7 +241,7 @@ function NoteTable({title,rows,onChange,onBlur}){
     <div style={{padding:'12px 14px',fontWeight:900,color:'#0f4a3f'}}>{title}</div>
     <table className="simple-table notes-table">
       <colgroup><col/><col className="members-col"/></colgroup>
-      <thead><tr><th>Name</th><th className="members-heading">Number of members</th></tr></thead>
+      <thead><tr><th>Name</th><th className="members-heading">No. of members</th></tr></thead>
       <tbody>{rows.map((row,i)=><tr key={i}>
         <td><input value={row?.guest_name||''} onChange={e=>onChange(i,{...(row||{}),guest_name:e.target.value})} onBlur={()=>onBlur(i)}/></td>
         <td><input type="number" inputMode="numeric" min="1" max="30" step="1" value={row?.guest_count??''} onChange={e=>onChange(i,{...(row||{}),guest_count:e.target.value})} onBlur={()=>onBlur(i)}/></td>
