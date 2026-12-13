@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const USERS=[
   ['rod_singh','Rod Singh'],['narendra','Narendra'],['kalu','Kalu'],['raju','Raju'],['krishan','Krishan'],['yash_vardhan','Yash Vardhan']
@@ -60,7 +60,6 @@ export default function StaffPage(){
     setSession(data.user);await load(date);return true;
   }
   async function logout(){await fetch('/api/staff/logout',{method:'POST'});setSession(null);}
-
   function changeDate(value){setDate(value);load(value);}
 
   function clickRoom(roomNo){
@@ -83,20 +82,31 @@ export default function StaffPage(){
 
   async function saveNote(category,index,row){
     setSaving(`note-${category}-${index}`);setError('');
-    const r=await fetch('/api/staff/note',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,category,slot:index+1,guestName:row?.guest_name||'',guestCount:row?.guest_count??''})});
-    const data=await r.json();if(!r.ok){setError(data.error||'Could not save note.');}else{setUndo({seconds_left:600});}setSaving('');
+    const r=await fetch('/api/staff/note',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      date,category,slot:index+1,guestName:row?.guest_name||'',guestCount:row?.guest_count??''
+    })});
+    const data=await r.json();
+    if(!r.ok)setError(data.error||'Could not save note.');
+    else setUndo({seconds_left:600});
+    setSaving('');
   }
 
   async function saveExpense(index,row){
     setSaving(`expense-${index}`);setError('');
     const r=await fetch('/api/staff/expense',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,slot:index+1,note:row?.note||'',amount:row?.amount??''})});
-    const data=await r.json();if(!r.ok){setError(data.error||'Could not save expense.');}else{setUndo({seconds_left:600});}setSaving('');
+    const data=await r.json();
+    if(!r.ok)setError(data.error||'Could not save expense.');
+    else setUndo({seconds_left:600});
+    setSaving('');
   }
 
   async function doUndo(){
     setSaving('undo');setError('');
-    const r=await fetch('/api/staff/undo',{method:'POST'});const data=await r.json();
-    if(!r.ok)setError(data.error||'Nothing to undo.');setSaving('');await load(date);
+    const r=await fetch('/api/staff/undo',{method:'POST'});
+    const data=await r.json();
+    if(!r.ok)setError(data.error||'Nothing to undo.');
+    setSaving('');
+    await load(date);
   }
 
   if(checking) return <div className="staff-login"><div className="staff-login-card"><div className="staff-login-ganesh">|| श्री गणेश ||</div><div className="staff-login-title">Loading…</div></div></div>;
@@ -131,7 +141,7 @@ export default function StaffPage(){
           <h2 className="staff-section-title">Expenses</h2>
           <div className="staff-panel" style={{padding:0,overflow:'hidden'}}>
             <table className="simple-table"><thead><tr><th>Note</th><th className="expense-amount">Amount</th></tr></thead><tbody>
-              {expenses.map((row,i)=><ExpenseRow key={i} row={row} onChange={next=>{const arr=[...expenses];arr[i]=next;setExpenses(arr)}} onBlur={()=>saveExpense(i,expenses[i])}/>) }
+              {expenses.map((row,i)=><ExpenseRow key={i} row={row} onChange={next=>{const arr=[...expenses];arr[i]=next;setExpenses(arr)}} onBlur={()=>saveExpense(i,expenses[i])}/>)}
             </tbody></table>
           </div>
         </aside>
@@ -146,12 +156,14 @@ export default function StaffPage(){
       </div>
     </div>
 
-    {modal&&<RoomModal modal={modal} setModal={setModal} saving={saving==='room'} onConfirm={confirmRoom}/>} 
+    {modal&&<RoomModal modal={modal} setModal={setModal} saving={saving==='room'} onConfirm={confirmRoom}/>}
   </div>
 }
 
 function Login({error,onLogin}){
-  const [userKey,setUserKey]=useState('');const [password,setPassword]=useState('');const [busy,setBusy]=useState(false);
+  const [userKey,setUserKey]=useState('');
+  const [password,setPassword]=useState('');
+  const [busy,setBusy]=useState(false);
   async function submit(e){e.preventDefault();setBusy(true);const ok=await onLogin(userKey,password);if(!ok)setBusy(false);}
   return <div className="staff-login"><form className="staff-login-card" onSubmit={submit}>
     <div className="staff-login-ganesh">|| श्री गणेश ||</div>
@@ -170,6 +182,10 @@ function Room({roomNo,state,onClick}){
 
 function RoomModal({modal,setModal,saving,onConfirm}){
   const checkout=modal.mode==='checkout';
+  function updateSerial(value){
+    setModal({...modal,serialNo:String(value||'').replace(/\D/g,'')});
+  }
+
   return <div className="staff-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><div className="staff-modal">
     <h2 className="staff-modal-room">Room {modal.roomNo}</h2>
     {checkout?<>
@@ -177,7 +193,23 @@ function RoomModal({modal,setModal,saving,onConfirm}){
       <div style={{marginBottom:14}}>Current: <strong>{modal.current?.status==='HR'?'HR':'NIGHT'}</strong></div>
       <div className="modal-actions"><button className="staff-btn light" onClick={()=>setModal(null)}>Cancel</button><button className="staff-btn red" disabled={saving} onClick={onConfirm}>{saving?'Saving…':'Check Out'}</button></div>
     </>:<>
-      <div className="staff-field"><label>Sr. No.</label><input autoFocus className="staff-input" value={modal.serialNo} onChange={e=>setModal({...modal,serialNo:e.target.value})}/></div>
+      <div className="staff-field">
+        <label>Sr. No.</label>
+        <input
+          autoFocus
+          className="staff-input"
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="off"
+          value={modal.serialNo}
+          onChange={e=>updateSerial(e.target.value)}
+          onPaste={e=>{
+            e.preventDefault();
+            updateSerial(e.clipboardData.getData('text'));
+          }}
+        />
+      </div>
       <div className="stay-type-row"><button className={`stay-type ${modal.stayType==='HR'?'selected':''}`} onClick={()=>setModal({...modal,stayType:'HR'})}>HR</button><button className={`stay-type ${modal.stayType==='NIGHT'?'selected':''}`} onClick={()=>setModal({...modal,stayType:'NIGHT'})}>NIGHT</button></div>
       <div className="modal-actions"><button className="staff-btn light" onClick={()=>setModal(null)}>Cancel</button><button className="staff-btn" disabled={saving||!modal.serialNo.trim()} onClick={onConfirm}>{saving?'Saving…':'Confirm'}</button></div>
     </>}
@@ -185,7 +217,17 @@ function RoomModal({modal,setModal,saving,onConfirm}){
 }
 
 function NoteTable({title,rows,onChange,onBlur}){
-  return <div className="staff-panel" style={{padding:0,overflow:'hidden'}}><div style={{padding:'12px 14px',fontWeight:900,color:'#0f4a3f'}}>{title}</div><table className="simple-table"><thead><tr><th>Name</th><th className="guest-col">Guests</th></tr></thead><tbody>{rows.map((row,i)=><tr key={i}><td><input value={row?.guest_name||''} onChange={e=>onChange(i,{...(row||{}),guest_name:e.target.value})} onBlur={()=>onBlur(i)}/></td><td><input type="number" min="1" max="30" value={row?.guest_count??''} onChange={e=>onChange(i,{...(row||{}),guest_count:e.target.value})} onBlur={()=>onBlur(i)}/></td></tr>)}</tbody></table></div>
+  return <div className="staff-panel note-panel" style={{padding:0,overflow:'hidden'}}>
+    <div style={{padding:'12px 14px',fontWeight:900,color:'#0f4a3f'}}>{title}</div>
+    <table className="simple-table notes-table">
+      <colgroup><col/><col className="members-col"/></colgroup>
+      <thead><tr><th>Name</th><th className="members-heading">Number of members</th></tr></thead>
+      <tbody>{rows.map((row,i)=><tr key={i}>
+        <td><input value={row?.guest_name||''} onChange={e=>onChange(i,{...(row||{}),guest_name:e.target.value})} onBlur={()=>onBlur(i)}/></td>
+        <td><input type="number" inputMode="numeric" min="1" max="30" step="1" value={row?.guest_count??''} onChange={e=>onChange(i,{...(row||{}),guest_count:e.target.value})} onBlur={()=>onBlur(i)}/></td>
+      </tr>)}</tbody>
+    </table>
+  </div>
 }
 
 function ExpenseRow({row,onChange,onBlur}){

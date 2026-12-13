@@ -1,0 +1,21 @@
+Hotel Greenland staff UI patch
+
+Changes:
+- Yash admin logs are human-readable; raw JSON/code blocks are removed.
+- Deluxe and Super Deluxe notes show Name | Number of members.
+- Sr. No. accepts digits only in the UI.
+- Backend also rejects non-numeric Sr. No.
+
+Apply from /workspaces/greenland:
+
+unzip -o greenland-staff-ui-fix.zip -d .
+rm greenland-staff-ui-fix.zip
+bash apply-staff-ui-fix.sh
+rm apply-staff-ui-fix.sh
+
+npm run build
+
+If build passes:
+git add .
+git commit -m "Simplify staff logs and note entry"
+git push origin main

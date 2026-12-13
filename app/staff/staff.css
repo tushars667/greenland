@@ -60,3 +60,44 @@ body{margin:0}
 .modal-actions{display:flex;gap:10px;margin-top:16px}.modal-actions .staff-btn{flex:1}
 .staff-logs-page{min-width:1080px;padding:22px;background:#f6f7f5;min-height:100vh}.logs-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}.logs-filters{display:flex;gap:10px;align-items:center;margin-bottom:14px}.logs-table{width:100%;border-collapse:collapse;background:#fff}.logs-table th,.logs-table td{border:1px solid #dde2df;padding:9px;vertical-align:top;font-size:12px}.logs-table th{background:#edf1ef;text-align:left}.log-json{white-space:pre-wrap;word-break:break-word;max-width:300px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
 @media(max-width:700px){.staff-login-card{padding:22px}.staff-scroll{overscroll-behavior-x:contain}.staff-top{position:relative}}
+
+
+/* Staff readability patch: visible member columns + human-readable logs */
+.notes-table .members-col{width:132px}
+.notes-table .members-heading{
+  width:132px;
+  min-width:132px;
+  text-align:center;
+  white-space:normal;
+  line-height:1.15;
+  padding:6px 5px;
+}
+.notes-table td:last-child{width:132px}
+.notes-table td:last-child input{
+  text-align:center;
+  font-weight:800;
+}
+.note-panel{min-width:0}
+.logs-table-wrap{
+  width:100%;
+  overflow-x:auto;
+  border:1px solid #dde2df;
+  background:#fff;
+}
+.human-logs{min-width:1180px}
+.human-logs th,.human-logs td{padding:11px 10px}
+.human-logs th:nth-child(1){width:145px}
+.human-logs th:nth-child(2){width:125px}
+.human-logs th:nth-child(3){width:190px}
+.human-logs th:nth-child(4){width:160px}
+.human-logs th:nth-child(5),
+.human-logs th:nth-child(6){width:200px}
+.human-logs th:nth-child(7){width:150px}
+.log-value{
+  white-space:normal;
+  word-break:break-word;
+  font-size:12px;
+  line-height:1.45;
+}
+.log-muted{font-size:11px;color:#66706c;margin-top:3px}
+.log-undone{color:#a33b32;font-weight:900;margin-top:4px}
