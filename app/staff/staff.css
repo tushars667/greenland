@@ -303,3 +303,131 @@ body{margin:0}
   text-align:center;
   font-weight:800;
 }
+
+
+/* Staff late-arrival/admin-undo update */
+.stay-type-row.three{
+  grid-template-columns:1fr 1fr 1.15fr;
+}
+.stay-type.late{
+  font-size:13px;
+  color:#9e3f67;
+  border-color:#e3b4c8;
+}
+.stay-type.late.selected{
+  color:#8c3158;
+  background:#fde5ef;
+  border-color:#d55c8e;
+}
+.room-ring-scene.has-late-checkin::before{
+  content:"";
+  position:absolute;
+  inset:4px -3px 0;
+  border-radius:16px;
+  background:rgba(238,113,164,.22);
+  border:2px solid rgba(213,92,142,.78);
+  z-index:1;
+}
+.room-ring-scene.has-late-checkout::after{
+  content:"";
+  position:absolute;
+  inset:8px 1px 4px;
+  border-radius:50%;
+  border:3px dashed #d55c8e;
+  z-index:1;
+}
+.room-late-badge{
+  position:absolute;
+  z-index:12;
+  min-width:35px;
+  height:17px;
+  padding:0 4px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:5px;
+  background:#fff;
+  border:1px solid #d55c8e;
+  color:#98345f;
+  font-size:8px;
+  line-height:1;
+  font-weight:900;
+  text-transform:uppercase;
+  white-space:nowrap;
+}
+.room-late-badge.late-in{
+  left:-4px;
+  top:1px;
+}
+.room-late-badge.late-out{
+  right:-5px;
+  bottom:0;
+}
+.late-info{
+  margin:10px 0;
+  padding:9px 11px;
+  border:1px solid #e3b4c8;
+  border-radius:9px;
+  background:#fdebf2;
+  color:#8b3157;
+  font-size:13px;
+  font-weight:800;
+}
+.late-out-info{
+  background:#f9dce8;
+}
+.late-checkout-btn{
+  width:100%;
+  margin-top:4px;
+  background:#d55c8e;
+  border-color:#d55c8e;
+}
+.admin-room-undo{
+  width:100%;
+  margin-top:12px;
+  border-style:dashed;
+}
+.notes-table .number-col{
+  width:70px!important;
+}
+.notes-table .room-no-col{
+  width:78px!important;
+}
+.notes-table th:nth-child(2),
+.notes-table td:nth-child(2){
+  display:table-cell!important;
+  visibility:visible!important;
+  width:70px!important;
+  min-width:70px!important;
+  text-align:center;
+}
+.notes-table th:nth-child(3),
+.notes-table td:nth-child(3){
+  display:table-cell!important;
+  visibility:visible!important;
+  width:78px!important;
+  min-width:78px!important;
+  text-align:center;
+}
+.notes-table .number-heading,
+.notes-table .room-heading{
+  font-size:9px;
+  line-height:1.1;
+  white-space:normal!important;
+  text-align:center!important;
+  padding:4px 3px;
+}
+.notes-table td:nth-child(2) input,
+.notes-table td:nth-child(3) input{
+  display:block!important;
+  width:100%!important;
+  text-align:center;
+  font-weight:800;
+  padding:0 4px;
+}
+/* Override the older 2-column Notes rule. */
+.notes-table th:last-child,
+.notes-table td:last-child{
+  width:78px!important;
+  min-width:78px!important;
+}
