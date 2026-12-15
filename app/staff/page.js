@@ -639,63 +639,56 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
 }
 
 function NoteTable({title,rows,onChange,onBlur}){
-  return <div className="staff-panel note-panel" style={{padding:0,overflow:'hidden'}}>
-    <div style={{padding:'12px 14px',fontWeight:900,color:'#0f4a3f'}}>{title}</div>
+  return <div className="staff-panel note-panel notes-fixed-panel">
+    <div className="notes-fixed-title">{title}</div>
 
-    <table className="simple-table notes-table">
-      <colgroup>
-        <col/>
-        <col className="number-col"/>
-        <col className="room-no-col"/>
-      </colgroup>
+    <div className="notes-fixed-grid notes-fixed-header" aria-hidden="true">
+      <div>Name</div>
+      <div>Number</div>
+      <div>Room No.</div>
+    </div>
 
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th className="number-heading">Number</th>
-          <th className="room-heading">Room No.</th>
-        </tr>
-      </thead>
+    <div className="notes-fixed-body">
+      {rows.map((row,i)=>
+        <div className="notes-fixed-grid notes-fixed-row" key={i}>
+          <div className="notes-fixed-cell">
+            <input
+              aria-label={`${title} guest name ${i+1}`}
+              value={row?.guest_name||''}
+              onChange={e=>onChange(i,{...(row||{}),guest_name:e.target.value})}
+              onBlur={()=>onBlur(i)}
+            />
+          </div>
 
-      <tbody>
-        {rows.map((row,i)=>
-          <tr key={i}>
-            <td>
-              <input
-                value={row?.guest_name||''}
-                onChange={e=>onChange(i,{...(row||{}),guest_name:e.target.value})}
-                onBlur={()=>onBlur(i)}
-              />
-            </td>
+          <div className="notes-fixed-cell">
+            <input
+              aria-label={`${title} number ${i+1}`}
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="30"
+              step="1"
+              value={row?.guest_count??''}
+              onChange={e=>onChange(i,{...(row||{}),guest_count:e.target.value})}
+              onBlur={()=>onBlur(i)}
+            />
+          </div>
 
-            <td>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                max="30"
-                step="1"
-                value={row?.guest_count??''}
-                onChange={e=>onChange(i,{...(row||{}),guest_count:e.target.value})}
-                onBlur={()=>onBlur(i)}
-              />
-            </td>
-
-            <td>
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={3}
-                value={row?.room_no||''}
-                onChange={e=>onChange(i,{...(row||{}),room_no:String(e.target.value||'').replace(/\D/g,'').slice(0,3)})}
-                onBlur={()=>onBlur(i)}
-              />
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
+          <div className="notes-fixed-cell">
+            <input
+              aria-label={`${title} room number ${i+1}`}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={3}
+              value={row?.room_no||''}
+              onChange={e=>onChange(i,{...(row||{}),room_no:String(e.target.value||'').replace(/\D/g,'').slice(0,3)})}
+              onBlur={()=>onBlur(i)}
+            />
+          </div>
+        </div>
+      )}
+    </div>
   </div>
 }
 
