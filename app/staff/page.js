@@ -265,24 +265,46 @@ export default function StaffPage(){
     setSaving('');
   }
 
+  async function readApiResponse(response){
+    const text=await response.text();
+
+    if(!text){
+      return {error:`Undo request failed (${response.status}).`};
+    }
+
+    try{
+      return JSON.parse(text);
+    }catch{
+      return {error:text.slice(0,300) || `Undo request failed (${response.status}).`};
+    }
+  }
+
   async function doUndo(){
     if(session?.role!=='admin')return;
 
     setSaving('undo');
     setError('');
 
-    const r=await fetch('/api/staff/undo',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({})
-    });
+    try{
+      const r=await fetch('/api/staff/undo',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({})
+      });
 
-    const data=await r.json();
+      const data=await readApiResponse(r);
 
-    if(!r.ok)setError(data.error||'Nothing to undo.');
+      if(!r.ok){
+        setError(data.error||'Nothing to undo.');
+        return;
+      }
 
-    setSaving('');
-    await load(date);
+      await load(date);
+    }catch(error){
+      setError(error?.message || 'Undo request failed.');
+    }finally{
+      setSaving('');
+    }
   }
 
   async function undoRoom(roomNo){
@@ -291,23 +313,27 @@ export default function StaffPage(){
     setSaving('room-undo');
     setError('');
 
-    const r=await fetch('/api/staff/undo',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({date,roomNo})
-    });
+    try{
+      const r=await fetch('/api/staff/undo',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({date,roomNo})
+      });
 
-    const data=await r.json();
+      const data=await readApiResponse(r);
 
-    if(!r.ok){
-      setError(data.error||'No room action available to undo.');
+      if(!r.ok){
+        setError(data.error||'No room action available to undo.');
+        return;
+      }
+
+      setModal(null);
+      await load(date);
+    }catch(error){
+      setError(error?.message || 'Room undo request failed.');
+    }finally{
       setSaving('');
-      return;
     }
-
-    setModal(null);
-    setSaving('');
-    await load(date);
   }
 
   if(checking){

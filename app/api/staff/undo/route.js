@@ -42,52 +42,81 @@ function comparable(type,row){
   return row;
 }
 
+async function lockUndoLog(client,{roomNo='',workDate=''}={}){
+  if(roomNo){
+    const {rows}=await client.query(`
+      SELECT *
+      FROM staff_audit_logs
+      WHERE reversible=true
+        AND undone_at IS NULL
+        AND entity_type='room'
+        AND entity_key=$1
+        AND work_date=$2::date
+      ORDER BY created_at DESC
+      LIMIT 1
+      FOR UPDATE
+    `,[roomNo,workDate]);
+
+    return rows[0] || null;
+  }
+
+  const {rows}=await client.query(`
+    SELECT *
+    FROM staff_audit_logs
+    WHERE reversible=true
+      AND undone_at IS NULL
+    ORDER BY created_at DESC
+    LIMIT 1
+    FOR UPDATE
+  `);
+
+  return rows[0] || null;
+}
+
+function workDateText(value){
+  if(typeof value==='string') return value.slice(0,10);
+  if(value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0,10);
+  return String(value || '').slice(0,10);
+}
+
 export async function POST(request){
   const session=getStaffSession(request);
-  if(!session) return Response.json({error:'Unauthorized'},{status:401});
-  if(session.role!=='admin') return Response.json({error:'Undo is available only to Yash admin.'},{status:403});
+
+  if(!session){
+    return Response.json({ok:false,error:'Unauthorized'},{status:401});
+  }
+
+  if(session.role!=='admin'){
+    return Response.json({ok:false,error:'Undo is available only to Yash admin.'},{status:403});
+  }
 
   try{
     assertSameOrigin(request);
     assertJsonRequest(request);
-  }catch{
-    return Response.json({error:'Invalid request.'},{status:400});
-  }
 
-  try{
-    const body=await request.json();
-    const requestedRoom=String(body.roomNo || '').trim();
-    const requestedDate=String(body.date || '').trim();
+    let body={};
 
-    if(requestedRoom && (!validRoom(requestedRoom) || !validWorkDate(requestedDate))) {
-      return Response.json({error:'Invalid room/date for room undo.'},{status:400});
+    try{
+      body=await request.json();
+    }catch{
+      body={};
+    }
+
+    const requestedRoom=String(body?.roomNo || '').trim();
+    const requestedDate=String(body?.date || '').trim();
+
+    if(requestedRoom && (!validRoom(requestedRoom) || !validWorkDate(requestedDate))){
+      return Response.json({ok:false,error:'Invalid room/date for room undo.'},{status:400});
     }
 
     const result=await withStaffClient(async client=>{
       await client.query('BEGIN');
 
       try{
-        let logQuery=`
-          SELECT *
-          FROM staff_audit_logs
-          WHERE reversible=true
-            AND undone_at IS NULL
-        `;
-        const params=[];
-
-        if(requestedRoom){
-          params.push(requestedRoom,requestedDate);
-          logQuery+=`
-            AND entity_type='room'
-            AND entity_key=$1
-            AND work_date=$2
-          `;
-        }
-
-        logQuery+=` ORDER BY created_at DESC LIMIT 1 FOR UPDATE`;
-
-        const {rows}=await client.query(logQuery,params);
-        const log=rows[0];
+        const log=await lockUndoLog(client,{
+          roomNo:requestedRoom,
+          workDate:requestedDate
+        });
 
         if(!log){
           throw new Error(requestedRoom ? 'No room action available to undo.' : 'Nothing to undo.');
@@ -95,33 +124,45 @@ export async function POST(request){
 
         const before=log.before_data;
         const after=log.after_data;
-        const workDate=String(log.work_date).slice(0,10);
+        const workDate=workDateText(log.work_date);
+
+        if(!validWorkDate(workDate)){
+          throw new Error('Undo record has an invalid work date.');
+        }
+
         let current=null;
 
         if(log.entity_type==='room'){
           const q=await client.query(`
             SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by
             FROM staff_room_day
-            WHERE work_date=$1 AND room_no=$2
+            WHERE work_date=$1::date AND room_no=$2
             FOR UPDATE
           `,[workDate,log.entity_key]);
+
           current=q.rows[0] || null;
         }else if(log.entity_type==='note'){
           const [category,slotText]=String(log.entity_key).split(':');
+          const slot=Number(slotText);
+
           const q=await client.query(`
             SELECT category,slot,guest_name,guest_count,room_no,updated_by
             FROM staff_booking_notes
-            WHERE work_date=$1 AND category=$2 AND slot=$3
+            WHERE work_date=$1::date AND category=$2 AND slot=$3
             FOR UPDATE
-          `,[workDate,category,Number(slotText)]);
+          `,[workDate,category,slot]);
+
           current=q.rows[0] || null;
         }else if(log.entity_type==='expense'){
+          const slot=Number(log.entity_key);
+
           const q=await client.query(`
             SELECT slot,note,amount,updated_by
             FROM staff_expenses
-            WHERE work_date=$1 AND slot=$2
+            WHERE work_date=$1::date AND slot=$2
             FOR UPDATE
-          `,[workDate,Number(log.entity_key)]);
+          `,[workDate,slot]);
+
           current=q.rows[0] || null;
         }else{
           throw new Error('This action cannot be undone.');
@@ -134,13 +175,14 @@ export async function POST(request){
         if(log.entity_type==='room'){
           if(before){
             const normalized=comparable('room',before);
+
             await client.query(`
               INSERT INTO staff_room_day(
                 work_date,room_no,status,serial_no,
                 late_checkin,late_checkin_serial_no,late_checkout,
                 updated_by,updated_at
               )
-              VALUES($1,$2,$3,$4,$5,$6,$7,$8,now())
+              VALUES($1::date,$2,$3,$4,$5,$6,$7,$8,now())
               ON CONFLICT(work_date,room_no) DO UPDATE SET
                 status=EXCLUDED.status,
                 serial_no=EXCLUDED.serial_no,
@@ -160,7 +202,10 @@ export async function POST(request){
               normalized.updated_by || session.userKey
             ]);
           }else{
-            await client.query(`DELETE FROM staff_room_day WHERE work_date=$1 AND room_no=$2`,[workDate,log.entity_key]);
+            await client.query(`
+              DELETE FROM staff_room_day
+              WHERE work_date=$1::date AND room_no=$2
+            `,[workDate,log.entity_key]);
           }
         }
 
@@ -170,9 +215,12 @@ export async function POST(request){
 
           if(before){
             const normalized=comparable('note',before);
+
             await client.query(`
-              INSERT INTO staff_booking_notes(work_date,category,slot,guest_name,guest_count,room_no,updated_by,updated_at)
-              VALUES($1,$2,$3,$4,$5,$6,$7,now())
+              INSERT INTO staff_booking_notes(
+                work_date,category,slot,guest_name,guest_count,room_no,updated_by,updated_at
+              )
+              VALUES($1::date,$2,$3,$4,$5,$6,$7,now())
               ON CONFLICT(work_date,category,slot) DO UPDATE SET
                 guest_name=EXCLUDED.guest_name,
                 guest_count=EXCLUDED.guest_count,
@@ -189,7 +237,10 @@ export async function POST(request){
               normalized.updated_by || session.userKey
             ]);
           }else{
-            await client.query(`DELETE FROM staff_booking_notes WHERE work_date=$1 AND category=$2 AND slot=$3`,[workDate,category,slot]);
+            await client.query(`
+              DELETE FROM staff_booking_notes
+              WHERE work_date=$1::date AND category=$2 AND slot=$3
+            `,[workDate,category,slot]);
           }
         }
 
@@ -198,9 +249,10 @@ export async function POST(request){
 
           if(before){
             const normalized=comparable('expense',before);
+
             await client.query(`
               INSERT INTO staff_expenses(work_date,slot,note,amount,updated_by,updated_at)
-              VALUES($1,$2,$3,$4,$5,now())
+              VALUES($1::date,$2,$3,$4,$5,now())
               ON CONFLICT(work_date,slot) DO UPDATE SET
                 note=EXCLUDED.note,
                 amount=EXCLUDED.amount,
@@ -208,7 +260,10 @@ export async function POST(request){
                 updated_at=now()
             `,[workDate,slot,normalized.note,normalized.amount,normalized.updated_by || session.userKey]);
           }else{
-            await client.query(`DELETE FROM staff_expenses WHERE work_date=$1 AND slot=$2`,[workDate,slot]);
+            await client.query(`
+              DELETE FROM staff_expenses
+              WHERE work_date=$1::date AND slot=$2
+            `,[workDate,slot]);
           }
         }
 
@@ -237,13 +292,20 @@ export async function POST(request){
           roomNo:log.entity_type==='room' ? log.entity_key : null
         };
       }catch(error){
-        await client.query('ROLLBACK');
+        try{
+          await client.query('ROLLBACK');
+        }catch{}
         throw error;
       }
     });
 
     return Response.json({ok:true,...result});
   }catch(error){
-    return Response.json({error:error.message || 'Undo failed.'},{status:400});
+    console.error('STAFF_UNDO_FAILED',error);
+
+    return Response.json({
+      ok:false,
+      error:error?.message || 'Undo failed.'
+    },{status:400});
   }
 }
