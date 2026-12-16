@@ -1,5 +1,5 @@
 import { getStaffSession } from '../../../../lib/staff-auth.js';
-import { withStaffClient, validWorkDate, validRoom, writeStaffAudit } from '../../../../lib/staff-db.js';
+import { withStaffClient, validStaffHistoryDate, validRoom, writeStaffAudit } from '../../../../lib/staff-db.js';
 import { assertJsonRequest, assertSameOrigin } from '../../../../lib/security.js';
 
 export const runtime='nodejs';
@@ -59,7 +59,7 @@ export async function POST(request){
     const roomNo=String(body.roomNo || '');
     const action=String(body.action || '');
 
-    if(!validWorkDate(workDate) || !validRoom(roomNo)) {
+    if(!validStaffHistoryDate(workDate) || !validRoom(roomNo)) {
       return Response.json({error:'Invalid room or date.'},{status:400});
     }
 

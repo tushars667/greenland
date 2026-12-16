@@ -1,5 +1,5 @@
 import { getStaffSession } from '../../../../lib/staff-auth.js';
-import { withStaffClient, validWorkDate, getUndoState } from '../../../../lib/staff-db.js';
+import { withStaffClient, validStaffHistoryDate, getUndoState, staffHistoryBounds, HOTEL_ROOMS } from '../../../../lib/staff-db.js';
 
 export const runtime='nodejs';
 
@@ -23,6 +23,7 @@ function buildRoomVisits(rows){
 
     if(row.action==='ROOM_CHECKOUT'){
       let current=null;
+
       for(let i=visits[roomNo].length-1;i>=0;i--){
         if(visits[roomNo][i].phase==='active'){
           current=visits[roomNo][i];
@@ -35,6 +36,7 @@ function buildRoomVisits(rows){
         current.checked_out_at=row.created_at;
       }else{
         const previousStatus=row.before_data?.status;
+
         visits[roomNo].push({
           kind:previousStatus==='HR'?'HR':previousStatus==='NIGHT'?'NIGHT':null,
           phase:'co',
@@ -54,33 +56,40 @@ export async function GET(request){
   if(!session) return Response.json({error:'Unauthorized'},{status:401});
 
   const url=new URL(request.url);
-  const date=url.searchParams.get('date');
-  if(!validWorkDate(date)) return Response.json({error:'Invalid date.'},{status:400});
+  const date=String(url.searchParams.get('date') || '');
+
+  if(!validStaffHistoryDate(date)){
+    const history=staffHistoryBounds();
+    return Response.json({
+      error:`Only the latest ${history.days} days are available.`,
+      history
+    },{status:400});
+  }
 
   const data=await withStaffClient(async client=>{
     const [rooms,notes,expenses,roomLogs,undo]=await Promise.all([
       client.query(`
         SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by,updated_at
         FROM staff_room_day
-        WHERE work_date=$1
+        WHERE work_date=$1::date
         ORDER BY room_no
       `,[date]),
       client.query(`
         SELECT category,slot,guest_name,guest_count,room_no,updated_by,updated_at
         FROM staff_booking_notes
-        WHERE work_date=$1
+        WHERE work_date=$1::date
         ORDER BY category,slot
       `,[date]),
-      client.query(`SELECT slot,note,amount,updated_by,updated_at FROM staff_expenses WHERE work_date=$1 ORDER BY slot`,[date]),
       client.query(`
-        SELECT
-          entity_key AS room_no,
-          action,
-          before_data,
-          after_data,
-          created_at
+        SELECT slot,note,amount,updated_by,updated_at
+        FROM staff_expenses
+        WHERE work_date=$1::date
+        ORDER BY slot
+      `,[date]),
+      client.query(`
+        SELECT entity_key AS room_no,action,before_data,after_data,created_at
         FROM staff_audit_logs
-        WHERE work_date=$1
+        WHERE work_date=$1::date
           AND entity_type='room'
           AND action IN ('ROOM_HR','ROOM_NIGHT','ROOM_CHECKOUT')
           AND undone_at IS NULL
@@ -89,8 +98,12 @@ export async function GET(request){
       getUndoState(client,session)
     ]);
 
+    const inUse=rooms.rows.filter(row=>row.status==='HR'||row.status==='NIGHT').length;
+
     return {
       user:{key:session.userKey,name:session.name,role:session.role},
+      history:staffHistoryBounds(),
+      summary:{inUse,totalRooms:HOTEL_ROOMS.length},
       rooms:rooms.rows,
       visits:buildRoomVisits(roomLogs.rows),
       notes:notes.rows,

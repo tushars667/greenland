@@ -1,5 +1,5 @@
 import { getStaffSession } from '../../../../lib/staff-auth.js';
-import { withStaffClient, validWorkDate, writeStaffAudit } from '../../../../lib/staff-db.js';
+import { withStaffClient, validStaffHistoryDate, writeStaffAudit } from '../../../../lib/staff-db.js';
 import { assertJsonRequest, assertSameOrigin, cleanText } from '../../../../lib/security.js';
 
 export const runtime='nodejs';
@@ -15,7 +15,7 @@ export async function POST(request){
     const note=cleanText(body.note,160);
     const amount=body.amount==='' || body.amount===null || body.amount===undefined ? null : Number(body.amount);
 
-    if(!validWorkDate(workDate) || !Number.isInteger(slot) || slot<1 || slot>30) return Response.json({error:'Invalid expense row.'},{status:400});
+    if(!validStaffHistoryDate(workDate) || !Number.isInteger(slot) || slot<1 || slot>30) return Response.json({error:'Invalid expense row.'},{status:400});
     if(amount!==null && (!Number.isFinite(amount) || amount<0 || amount>10000000)) return Response.json({error:'Enter a valid expense amount.'},{status:400});
 
     await withStaffClient(async client=>{

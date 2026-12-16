@@ -17,6 +17,7 @@ export default function StaffPage(){
   const [session,setSession]=useState(null);
   const [checking,setChecking]=useState(true);
   const [date,setDate]=useState(todayIST());
+  const [history,setHistory]=useState({min:'',max:'',days:10});
   const [rooms,setRooms]=useState({});
   const [roomVisits,setRoomVisits]=useState({});
   const [notes,setNotes]=useState({deluxe:Array(8).fill(null),super_deluxe:Array(8).fill(null)});
@@ -46,6 +47,7 @@ export default function StaffPage(){
     }
 
     setSession(data.user);
+    setHistory(data.history||{min:'',max:'',days:10});
 
     const roomMap={};
     for(const x of data.rooms||[]) roomMap[x.room_no]=x;
@@ -78,6 +80,7 @@ export default function StaffPage(){
       if(!r||!r.ok)return;
 
       const data=await r.json();
+      setHistory(data.history||{min:'',max:'',days:10});
       const roomMap={};
 
       for(const x of data.rooms||[]) roomMap[x.room_no]=x;
@@ -336,6 +339,8 @@ export default function StaffPage(){
     }
   }
 
+  const inUseCount=Object.values(rooms).filter(room=>room?.status==='HR'||room?.status==='NIGHT').length;
+
   if(checking){
     return <div className="staff-login">
       <div className="staff-login-card">
@@ -366,7 +371,11 @@ export default function StaffPage(){
 
         <div className="staff-top-right">
           <span className="staff-user">{session.name}</span>
-          {session.role==='admin'&&<a className="staff-btn light" href="/staff/logs">Logs</a>}
+          {session.role==='admin'&&<>
+            <a className="staff-btn light" href={`/api/staff/daily-report?date=${encodeURIComponent(date)}`}>Download PDF</a>
+            <a className="staff-btn light" href="/admin">Admin Panel</a>
+            <a className="staff-btn light" href="/staff/logs">Logs</a>
+          </>}
           <button className="staff-btn light" onClick={logout}>Log out</button>
         </div>
       </header>
@@ -374,7 +383,18 @@ export default function StaffPage(){
       <div className="staff-board">
         <aside className="staff-date-rail">
           <div className="staff-date-label">Date</div>
-          <input className="staff-date" type="date" value={date} onChange={e=>changeDate(e.target.value)}/>
+          <input
+            className="staff-date"
+            type="date"
+            value={date}
+            min={history.min||undefined}
+            max={history.max||undefined}
+            onChange={e=>changeDate(e.target.value)}
+          />
+          <div className="staff-room-count">
+            <strong>{inUseCount}</strong> / 24 rooms in use
+          </div>
+          <div className="staff-history-note">Last {history.days||10} days saved</div>
         </aside>
 
         <main className="staff-main">

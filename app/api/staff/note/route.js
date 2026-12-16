@@ -1,5 +1,5 @@
 import { getStaffSession } from '../../../../lib/staff-auth.js';
-import { withStaffClient, validWorkDate, validRoom, writeStaffAudit } from '../../../../lib/staff-db.js';
+import { withStaffClient, validStaffHistoryDate, validRoom, writeStaffAudit } from '../../../../lib/staff-db.js';
 import { assertJsonRequest, assertSameOrigin, cleanText } from '../../../../lib/security.js';
 
 export const runtime='nodejs';
@@ -20,7 +20,7 @@ export async function POST(request){
     const guestCount=body.guestCount==='' || body.guestCount===null || body.guestCount===undefined ? null : Number(body.guestCount);
     const roomNo=String(body.roomNo || '').replace(/\D/g,'').slice(0,3);
 
-    if(!validWorkDate(workDate) || !['deluxe','super_deluxe'].includes(category) || !Number.isInteger(slot) || slot<1 || slot>20) {
+    if(!validStaffHistoryDate(workDate) || !['deluxe','super_deluxe'].includes(category) || !Number.isInteger(slot) || slot<1 || slot>20) {
       return Response.json({error:'Invalid note row.'},{status:400});
     }
 
