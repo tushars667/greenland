@@ -11,17 +11,37 @@ const FLOORS=[
   ['301','302','303','304','305','306','307','308']
 ];
 
-const todayIST=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
+const DELUXE_ROWS=12;
+const SUPER_DELUXE_ROWS=5;
+const EXPENSE_ROWS=17;
+
+/*
+  Hotel work-day rolls at 07:00 IST.
+  IST is UTC+05:30, so the desired "business date" is UTC-01:30.
+*/
+const hotelDayIST=()=>new Date(Date.now()-90*60*1000).toISOString().slice(0,10);
+
+const emptyMeta=()=>({
+  beer_king:0,
+  beer_tuborg:0,
+  beer_budweiser:0,
+  start_room:'',
+  continue_room:''
+});
 
 export default function StaffPage(){
   const [session,setSession]=useState(null);
   const [checking,setChecking]=useState(true);
-  const [date,setDate]=useState(todayIST());
-  const [history,setHistory]=useState({min:'',max:'',days:10});
+  const [date,setDate]=useState(hotelDayIST());
+  const [history,setHistory]=useState({min:'',max:'',days:10,futureDays:30,operationalDate:''});
   const [rooms,setRooms]=useState({});
   const [roomVisits,setRoomVisits]=useState({});
-  const [notes,setNotes]=useState({deluxe:Array(8).fill(null),super_deluxe:Array(8).fill(null)});
-  const [expenses,setExpenses]=useState(Array(12).fill(null));
+  const [notes,setNotes]=useState({
+    deluxe:Array(DELUXE_ROWS).fill(null),
+    super_deluxe:Array(SUPER_DELUXE_ROWS).fill(null)
+  });
+  const [expenses,setExpenses]=useState(Array(EXPENSE_ROWS).fill(null));
+  const [dailyMeta,setDailyMeta]=useState(emptyMeta());
   const [undo,setUndo]=useState(null);
   const [error,setError]=useState('');
   const [saving,setSaving]=useState('');
@@ -47,24 +67,38 @@ export default function StaffPage(){
     }
 
     setSession(data.user);
-    setHistory(data.history||{min:'',max:'',days:10});
+    setHistory(data.history||{min:'',max:'',days:10,futureDays:30,operationalDate:''});
 
     const roomMap={};
     for(const x of data.rooms||[]) roomMap[x.room_no]=x;
     setRooms(roomMap);
     setRoomVisits(data.visits||{});
 
-    const nextNotes={deluxe:Array(8).fill(null),super_deluxe:Array(8).fill(null)};
+    const nextNotes={
+      deluxe:Array(DELUXE_ROWS).fill(null),
+      super_deluxe:Array(SUPER_DELUXE_ROWS).fill(null)
+    };
+
     for(const x of data.notes||[]){
-      if(nextNotes[x.category] && x.slot>=1 && x.slot<=8) nextNotes[x.category][x.slot-1]=x;
+      if(nextNotes[x.category] && x.slot>=1 && x.slot<=nextNotes[x.category].length){
+        nextNotes[x.category][x.slot-1]=x;
+      }
     }
     setNotes(nextNotes);
 
-    const nextExpenses=Array(12).fill(null);
+    const nextExpenses=Array(EXPENSE_ROWS).fill(null);
     for(const x of data.expenses||[]){
-      if(x.slot>=1&&x.slot<=12) nextExpenses[x.slot-1]=x;
+      if(x.slot>=1&&x.slot<=EXPENSE_ROWS) nextExpenses[x.slot-1]=x;
     }
     setExpenses(nextExpenses);
+
+    setDailyMeta({
+      beer_king:Number(data.meta?.beer_king||0),
+      beer_tuborg:Number(data.meta?.beer_tuborg||0),
+      beer_budweiser:Number(data.meta?.beer_budweiser||0),
+      start_room:data.meta?.start_room||'',
+      continue_room:data.meta?.continue_room||''
+    });
 
     setUndo(data.undo||null);
     setChecking(false);
@@ -80,9 +114,9 @@ export default function StaffPage(){
       if(!r||!r.ok)return;
 
       const data=await r.json();
-      setHistory(data.history||{min:'',max:'',days:10});
-      const roomMap={};
+      setHistory(data.history||{min:'',max:'',days:10,futureDays:30,operationalDate:''});
 
+      const roomMap={};
       for(const x of data.rooms||[]) roomMap[x.room_no]=x;
 
       setRooms(roomMap);
@@ -129,9 +163,17 @@ export default function StaffPage(){
 
     if(current && ['HR','NIGHT'].includes(current.status)){
       setModal({mode:'checkout',roomNo,current});
-    }else{
-      setModal({mode:'start',roomNo,current,serialNo:'',stayType:'HR'});
+      return;
     }
+
+    const hasPendingLate=Boolean(current?.late_checkin);
+    setModal({
+      mode:'start',
+      roomNo,
+      current,
+      serialNo:hasPendingLate ? (current?.late_checkin_serial_no||'') : '',
+      stayType:hasPendingLate ? 'NIGHT' : 'HR'
+    });
   }
 
   async function sendRoomAction(payload){
@@ -268,17 +310,47 @@ export default function StaffPage(){
     setSaving('');
   }
 
+  async function saveDailyMeta(nextMeta){
+    setSaving('daily-meta');
+    setError('');
+
+    const r=await fetch('/api/staff/daily-meta',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        date,
+        ...nextMeta
+      })
+    });
+
+    const data=await r.json();
+
+    if(!r.ok){
+      setError(data.error||'Could not save daily details.');
+    }else if(data.meta){
+      setDailyMeta({
+        beer_king:Number(data.meta.beer_king||0),
+        beer_tuborg:Number(data.meta.beer_tuborg||0),
+        beer_budweiser:Number(data.meta.beer_budweiser||0),
+        start_room:data.meta.start_room||'',
+        continue_room:data.meta.continue_room||''
+      });
+    }
+
+    setSaving('');
+  }
+
   async function readApiResponse(response){
     const text=await response.text();
 
     if(!text){
-      return {error:`Undo request failed (${response.status}).`};
+      return {error:`Request failed (${response.status}).`};
     }
 
     try{
       return JSON.parse(text);
     }catch{
-      return {error:text.slice(0,300) || `Undo request failed (${response.status}).`};
+      return {error:text.slice(0,300) || `Request failed (${response.status}).`};
     }
   }
 
@@ -339,6 +411,177 @@ export default function StaffPage(){
     }
   }
 
+  async function downloadDailyPdf(){
+    if(session?.role!=='admin')return;
+
+    setSaving('pdf');
+    setError('');
+
+    try{
+      const dataResponse=await fetch(`/api/staff/daily-report-data?date=${encodeURIComponent(date)}`,{
+        cache:'no-store'
+      });
+      const report=await dataResponse.json();
+
+      if(!dataResponse.ok){
+        throw new Error(report.error||'Could not prepare report.');
+      }
+
+      const html2canvas=(await import('html2canvas')).default;
+      const {PDFDocument,StandardFonts,rgb}=await import('pdf-lib');
+
+      const target=document.querySelector('.staff-scroll');
+      if(!target) throw new Error('Staff page could not be captured.');
+
+      const canvas=await html2canvas(target,{
+        scale:1.25,
+        useCORS:true,
+        backgroundColor:'#f7f2e6',
+        width:target.scrollWidth,
+        height:target.scrollHeight,
+        windowWidth:target.scrollWidth,
+        windowHeight:target.scrollHeight,
+        scrollX:0,
+        scrollY:0,
+        logging:false
+      });
+
+      const pdf=await PDFDocument.create();
+
+      // PAGE 1: actual screenshot of the current staff page.
+      const shot=await pdf.embedJpg(canvas.toDataURL('image/jpeg',0.76));
+      const page1=pdf.addPage([841.89,595.28]);
+      const margin=16;
+      const maxW=page1.getWidth()-margin*2;
+      const maxH=page1.getHeight()-margin*2;
+      const scale=Math.min(maxW/shot.width,maxH/shot.height);
+      const w=shot.width*scale;
+      const h=shot.height*scale;
+
+      page1.drawImage(shot,{
+        x:(page1.getWidth()-w)/2,
+        y:(page1.getHeight()-h)/2,
+        width:w,
+        height:h
+      });
+
+      // PAGE 2: paper-register style table requested by the hotel.
+      const page2=pdf.addPage([595.28,841.89]);
+      const regular=await pdf.embedFont(StandardFonts.Helvetica);
+      const bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+      const dark=rgb(0.08,0.16,0.12);
+      const green=rgb(0.06,0.29,0.22);
+      const line=rgb(0.70,0.73,0.71);
+
+      const draw=(value,x,y,size=9,font=regular,color=dark)=>{
+        page2.drawText(String(value??''),{x,y,size,font,color});
+      };
+
+      const prettyDate=value=>{
+        const [yy,mm,dd]=String(value).split('-').map(Number);
+        return new Intl.DateTimeFormat('en-IN',{
+          day:'numeric',
+          month:'long',
+          year:'numeric'
+        }).format(new Date(Date.UTC(yy,mm-1,dd)));
+      };
+
+      draw('HOTEL GREENLAND UDAIPUR',44,805,15,bold,green);
+      draw(`Daily Register - ${prettyDate(date)}`,44,785,10,bold,dark);
+
+      const entries=Array.isArray(report.entries)?report.entries:[];
+      const tableX=44;
+      const tableRight=551;
+      const col1=44;
+      const col2=165;
+      const col3=315;
+      const top=750;
+      const summaryTop=112;
+      const available=top-summaryTop-28;
+      const rowHeight=Math.max(6.5,Math.min(21,available/Math.max(entries.length,12)));
+      const fontSize=Math.max(6.2,Math.min(9,rowHeight*0.48));
+
+      // Header
+      page2.drawLine({start:{x:tableX,y:top},end:{x:tableRight,y:top},color:line,thickness:1});
+      page2.drawLine({start:{x:tableX,y:top-24},end:{x:tableRight,y:top-24},color:line,thickness:1});
+      page2.drawLine({start:{x:col1,y:top},end:{x:col1,y:summaryTop},color:line,thickness:1});
+      page2.drawLine({start:{x:col2,y:top},end:{x:col2,y:summaryTop},color:line,thickness:1});
+      page2.drawLine({start:{x:col3,y:top},end:{x:col3,y:summaryTop},color:line,thickness:1});
+      page2.drawLine({start:{x:tableRight,y:top},end:{x:tableRight,y:summaryTop},color:line,thickness:1});
+
+      draw('Sr. No.',col1+10,top-16,10,bold,dark);
+      draw('Room No.',col2+10,top-16,10,bold,dark);
+      draw('Payment',col3+10,top-16,10,bold,dark);
+
+      let y=top-24;
+
+      entries.forEach(entry=>{
+        const nextY=y-rowHeight;
+
+        page2.drawLine({
+          start:{x:tableX,y:nextY},
+          end:{x:tableRight,y:nextY},
+          color:line,
+          thickness:.45
+        });
+
+        draw(entry.serial_no||'',col1+10,nextY+Math.max(1.5,rowHeight*.28),fontSize,bold,dark);
+        draw(entry.room_no||'',col2+10,nextY+Math.max(1.5,rowHeight*.28),fontSize,bold,dark);
+        // Payment deliberately left blank.
+        y=nextY;
+      });
+
+      // Continue blank register lines to the summary area.
+      while(y-rowHeight>summaryTop){
+        const nextY=y-rowHeight;
+        page2.drawLine({
+          start:{x:tableX,y:nextY},
+          end:{x:tableRight,y:nextY},
+          color:line,
+          thickness:.35
+        });
+        y=nextY;
+      }
+
+      page2.drawLine({
+        start:{x:tableX,y:summaryTop},
+        end:{x:tableRight,y:summaryTop},
+        color:line,
+        thickness:1
+      });
+
+      // Bottom-right summary matching the paper layout.
+      const bx=365;
+      let by=92;
+
+      draw('Beer',bx,by,9,bold,dark);
+      draw(`King: ${report.beer?.king||0}`,bx+45,by,8.5,regular,dark);
+      by-=15;
+      draw(`Tuborg: ${report.beer?.tuborg||0}`,bx+45,by,8.5,regular,dark);
+      by-=15;
+      draw(`Budweiser: ${report.beer?.budweiser||0}`,bx+45,by,8.5,regular,dark);
+      by-=19;
+      draw(`Total Hourly: ${report.totals?.hourly||0}`,bx,by,9,bold,dark);
+      by-=15;
+      draw(`Night Room: ${report.totals?.night||0}`,bx,by,9,bold,dark);
+
+      const bytes=await pdf.save();
+      const blob=new Blob([bytes],{type:'application/pdf'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;
+      a.download=`greenland-daily-${date}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){
+      setError(error?.message||'Could not generate PDF.');
+    }finally{
+      setSaving('');
+    }
+  }
+
   const inUseCount=Object.values(rooms).filter(room=>room?.status==='HR'||room?.status==='NIGHT').length;
 
   if(checking){
@@ -371,12 +614,28 @@ export default function StaffPage(){
 
         <div className="staff-top-right">
           <span className="staff-user">{session.name}</span>
+
           {session.role==='admin'&&<>
-            <a className="staff-btn light" href={`/api/staff/daily-report?date=${encodeURIComponent(date)}`}>Download PDF</a>
+            <button
+              className="staff-btn light"
+              disabled={saving==='pdf'}
+              onClick={downloadDailyPdf}
+            >
+              {saving==='pdf'?'Making PDF…':'Download PDF'}
+            </button>
             <a className="staff-btn light" href="/admin">Admin Panel</a>
+            <a
+              className="staff-btn light"
+              href="https://hotel-greenland-hms.vercel.app/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              HMS
+            </a>
             <a className="staff-btn light" href="/staff/logs">Logs</a>
           </>}
-          <button className="staff-btn light" onClick={logout}>Log out</button>
+
+          <button className="staff-btn red" onClick={logout}>Log out</button>
         </div>
       </header>
 
@@ -391,10 +650,26 @@ export default function StaffPage(){
             max={history.max||undefined}
             onChange={e=>changeDate(e.target.value)}
           />
+
           <div className="staff-room-count">
             <strong>{inUseCount}</strong> / 24 rooms in use
           </div>
-          <div className="staff-history-note">Last {history.days||10} days saved</div>
+
+          <div className="staff-history-note">
+            {history.days||10} days history · +{history.futureDays||30} advance
+          </div>
+
+          <BeerTable
+            meta={dailyMeta}
+            onChange={next=>setDailyMeta(next)}
+            onSave={saveDailyMeta}
+          />
+
+          <RoomCarryTable
+            meta={dailyMeta}
+            onChange={next=>setDailyMeta(next)}
+            onSave={saveDailyMeta}
+          />
         </aside>
 
         <main className="staff-main">
@@ -416,7 +691,7 @@ export default function StaffPage(){
             </div>
           )}
 
-          <div className="staff-status">{saving?'Saving…':''}</div>
+          <div className="staff-status">{saving&&saving!=='pdf'?'Saving…':''}</div>
         </main>
 
         <aside className="staff-expenses">
@@ -522,6 +797,67 @@ function Login({error,onLogin}){
 
       <button className="staff-btn" disabled={busy}>{busy?'Signing in…':'Login'}</button>
     </form>
+  </div>
+}
+
+function BeerTable({meta,onChange,onSave}){
+  const items=[
+    ['beer_king','King'],
+    ['beer_tuborg','Tuborg'],
+    ['beer_budweiser','Budweiser']
+  ];
+
+  return <div className="staff-mini-card">
+    <div className="staff-mini-title">Beer</div>
+
+    {items.map(([key,label])=>
+      <div className="staff-mini-row" key={key}>
+        <span>{label}</span>
+        <input
+          type="number"
+          min="0"
+          max="999"
+          inputMode="numeric"
+          value={meta[key]??0}
+          onChange={e=>onChange({...meta,[key]:e.target.value})}
+          onBlur={()=>onSave(meta)}
+        />
+      </div>
+    )}
+  </div>
+}
+
+function RoomCarryTable({meta,onChange,onSave}){
+  function clean(value){
+    return String(value||'').replace(/\D/g,'').slice(0,3);
+  }
+
+  return <div className="staff-mini-card carry-card">
+    <div className="staff-mini-title">Room Carry</div>
+
+    <div className="staff-mini-row">
+      <span>Start room</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={3}
+        value={meta.start_room||''}
+        onChange={e=>onChange({...meta,start_room:clean(e.target.value)})}
+        onBlur={()=>onSave(meta)}
+      />
+    </div>
+
+    <div className="staff-mini-row">
+      <span>Continue</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        maxLength={3}
+        value={meta.continue_room||''}
+        onChange={e=>onChange({...meta,continue_room:clean(e.target.value)})}
+        onBlur={()=>onSave(meta)}
+      />
+    </div>
   </div>
 }
 
@@ -722,13 +1058,13 @@ function NoteTable({title,rows,onChange,onBlur}){
 
           <div className="notes-fixed-cell">
             <input
-              aria-label={`${title} room number ${i+1}`}
+              aria-label={`${title} room numbers ${i+1}`}
               type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={3}
+              inputMode="text"
+              maxLength={40}
+              placeholder="207, 208"
               value={row?.room_no||''}
-              onChange={e=>onChange(i,{...(row||{}),room_no:String(e.target.value||'').replace(/\D/g,'').slice(0,3)})}
+              onChange={e=>onChange(i,{...(row||{}),room_no:e.target.value})}
               onBlur={()=>onBlur(i)}
             />
           </div>

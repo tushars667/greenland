@@ -39,6 +39,17 @@ function comparable(type,row){
     };
   }
 
+  if(type==='daily_meta'){
+    return {
+      beer_king:Number(row.beer_king||0),
+      beer_tuborg:Number(row.beer_tuborg||0),
+      beer_budweiser:Number(row.beer_budweiser||0),
+      start_room:row.start_room || null,
+      continue_room:row.continue_room || null,
+      updated_by:row.updated_by
+    };
+  }
+
   return row;
 }
 
@@ -75,7 +86,11 @@ async function lockUndoLog(client,{roomNo='',workDate=''}={}){
 
 function workDateText(value){
   if(typeof value==='string') return value.slice(0,10);
-  if(value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0,10);
+
+  if(value instanceof Date && !Number.isNaN(value.getTime())){
+    return value.toISOString().slice(0,10);
+  }
+
   return String(value || '').slice(0,10);
 }
 
@@ -139,7 +154,6 @@ export async function POST(request){
             WHERE work_date=$1::date AND room_no=$2
             FOR UPDATE
           `,[workDate,log.entity_key]);
-
           current=q.rows[0] || null;
         }else if(log.entity_type==='note'){
           const [category,slotText]=String(log.entity_key).split(':');
@@ -151,7 +165,6 @@ export async function POST(request){
             WHERE work_date=$1::date AND category=$2 AND slot=$3
             FOR UPDATE
           `,[workDate,category,slot]);
-
           current=q.rows[0] || null;
         }else if(log.entity_type==='expense'){
           const slot=Number(log.entity_key);
@@ -162,7 +175,14 @@ export async function POST(request){
             WHERE work_date=$1::date AND slot=$2
             FOR UPDATE
           `,[workDate,slot]);
-
+          current=q.rows[0] || null;
+        }else if(log.entity_type==='daily_meta'){
+          const q=await client.query(`
+            SELECT beer_king,beer_tuborg,beer_budweiser,start_room,continue_room,updated_by
+            FROM staff_daily_meta
+            WHERE work_date=$1::date
+            FOR UPDATE
+          `,[workDate]);
           current=q.rows[0] || null;
         }else{
           throw new Error('This action cannot be undone.');
@@ -264,6 +284,40 @@ export async function POST(request){
               DELETE FROM staff_expenses
               WHERE work_date=$1::date AND slot=$2
             `,[workDate,slot]);
+          }
+        }
+
+        if(log.entity_type==='daily_meta'){
+          if(before){
+            const normalized=comparable('daily_meta',before);
+
+            await client.query(`
+              INSERT INTO staff_daily_meta(
+                work_date,beer_king,beer_tuborg,beer_budweiser,start_room,continue_room,updated_by,updated_at
+              )
+              VALUES($1::date,$2,$3,$4,$5,$6,$7,now())
+              ON CONFLICT(work_date) DO UPDATE SET
+                beer_king=EXCLUDED.beer_king,
+                beer_tuborg=EXCLUDED.beer_tuborg,
+                beer_budweiser=EXCLUDED.beer_budweiser,
+                start_room=EXCLUDED.start_room,
+                continue_room=EXCLUDED.continue_room,
+                updated_by=EXCLUDED.updated_by,
+                updated_at=now()
+            `,[
+              workDate,
+              normalized.beer_king,
+              normalized.beer_tuborg,
+              normalized.beer_budweiser,
+              normalized.start_room,
+              normalized.continue_room,
+              normalized.updated_by || session.userKey
+            ]);
+          }else{
+            await client.query(`
+              DELETE FROM staff_daily_meta
+              WHERE work_date=$1::date
+            `,[workDate]);
           }
         }
 

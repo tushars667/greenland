@@ -60,14 +60,15 @@ export async function GET(request){
 
   if(!validStaffHistoryDate(date)){
     const history=staffHistoryBounds();
+
     return Response.json({
-      error:`Only the latest ${history.days} days are available.`,
+      error:`Choose a date from ${history.min} to ${history.max}.`,
       history
     },{status:400});
   }
 
   const data=await withStaffClient(async client=>{
-    const [rooms,notes,expenses,roomLogs,undo]=await Promise.all([
+    const [rooms,notes,expenses,roomLogs,meta,undo]=await Promise.all([
       client.query(`
         SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by,updated_at
         FROM staff_room_day
@@ -95,6 +96,11 @@ export async function GET(request){
           AND undone_at IS NULL
         ORDER BY created_at ASC
       `,[date]),
+      client.query(`
+        SELECT beer_king,beer_tuborg,beer_budweiser,start_room,continue_room,updated_by,updated_at
+        FROM staff_daily_meta
+        WHERE work_date=$1::date
+      `,[date]),
       getUndoState(client,session)
     ]);
 
@@ -108,6 +114,13 @@ export async function GET(request){
       visits:buildRoomVisits(roomLogs.rows),
       notes:notes.rows,
       expenses:expenses.rows,
+      meta:meta.rows[0]||{
+        beer_king:0,
+        beer_tuborg:0,
+        beer_budweiser:0,
+        start_room:'',
+        continue_room:''
+      },
       undo
     };
   });

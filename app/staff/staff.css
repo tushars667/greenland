@@ -541,3 +541,81 @@ body{margin:0}
   letter-spacing:.04em;
   white-space:nowrap;
 }
+
+
+
+/* Staff operations V3 */
+.staff-top{
+  grid-template-columns:180px minmax(220px,1fr) 610px;
+}
+.staff-top-right{
+  gap:7px;
+}
+.staff-top-right .staff-btn{
+  min-height:36px;
+  padding:0 10px;
+  font-size:12px;
+}
+.staff-date-rail{
+  min-height:760px;
+}
+.staff-mini-card{
+  width:126px;
+  margin-top:10px;
+  overflow:hidden;
+  border:1px solid #cfd8d3;
+  border-radius:9px;
+  background:#fff;
+}
+.staff-mini-title{
+  padding:6px 7px;
+  background:#eef3f0;
+  color:#174a3b;
+  font-size:10px;
+  font-weight:900;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+}
+.staff-mini-row{
+  min-height:30px;
+  display:grid;
+  grid-template-columns:1fr 42px;
+  align-items:center;
+  border-top:1px solid #e2e7e4;
+}
+.staff-mini-row span{
+  padding-left:7px;
+  color:#3d4a45;
+  font-size:10px;
+  font-weight:800;
+  white-space:nowrap;
+}
+.staff-mini-row input{
+  width:100%;
+  height:29px;
+  border:0;
+  border-left:1px solid #e2e7e4;
+  outline:0;
+  background:#fff;
+  color:#173d31;
+  text-align:center;
+  font-size:11px;
+  font-weight:900;
+}
+.staff-mini-row input:focus{
+  background:#f7fbf9;
+  box-shadow:inset 0 0 0 2px #b8d1c8;
+}
+.carry-card .staff-mini-row{
+  grid-template-columns:1fr 44px;
+}
+.notes-fixed-grid{
+  grid-template-columns:minmax(0,1fr) 78px 108px!important;
+}
+.notes-fixed-cell:nth-child(3) input{
+  font-size:12px;
+}
+.staff-history-note{
+  white-space:normal;
+  line-height:1.25;
+}
