@@ -1062,7 +1062,6 @@ function NoteTable({title,rows,onChange,onBlur}){
               type="text"
               inputMode="text"
               maxLength={40}
-              placeholder="207, 208"
               value={row?.room_no||''}
               onChange={e=>onChange(i,{...(row||{}),room_no:e.target.value})}
               onBlur={()=>onBlur(i)}
