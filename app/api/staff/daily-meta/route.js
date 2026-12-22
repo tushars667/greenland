@@ -13,14 +13,25 @@ function count(value,name){
 }
 
 function roomOrBlank(value,label){
-  const room=String(value||'').replace(/\D/g,'').slice(0,3);
+  const room=String(value??'').trim();
   if(room && !validRoom(room)) throw new Error(`${label} must be a valid hotel room.`);
   return room;
+}
+
+function continueRooms(value){
+  const rooms=String(value??'').trim().split(/[,;\s]+/).filter(Boolean);
+  if(!rooms.every(validRoom)){
+    throw new Error('Enter valid Continue room numbers separated by commas or spaces.');
+  }
+  return [...new Set(rooms)].join(', ');
 }
 
 export async function POST(request){
   const session=getStaffSession(request);
   if(!session) return Response.json({error:'Unauthorized'},{status:401});
+  if(session.role!=='admin'){
+    return Response.json({error:'Only Yash can edit Beer or Room Carry.'},{status:403});
+  }
 
   try{
     assertSameOrigin(request);
@@ -33,19 +44,12 @@ export async function POST(request){
       return Response.json({error:'Invalid date.'},{status:400});
     }
 
-    const next={
-      beer_king:count(body.beer_king,'King'),
-      beer_tuborg:count(body.beer_tuborg,'Tuborg'),
-      beer_budweiser:count(body.beer_budweiser,'Budweiser'),
-      start_room:roomOrBlank(body.start_room,'Start room'),
-      continue_room:roomOrBlank(body.continue_room,'Continue room'),
-      updated_by:session.userKey
-    };
-
     const saved=await withStaffClient(async client=>{
       await client.query('BEGIN');
 
       try{
+        // Room zero is reserved for this day's Beer and Room Carry fields.
+        await client.query("SELECT pg_advisory_xact_lock($1::date - DATE '2000-01-01', 0)",[workDate]);
         const {rows}=await client.query(`
           SELECT beer_king,beer_tuborg,beer_budweiser,start_room,continue_room,updated_by,updated_at
           FROM staff_daily_meta
@@ -54,6 +58,19 @@ export async function POST(request){
         `,[workDate]);
 
         const before=rows[0]||null;
+        // Current clients save one field at a time. Keep supporting full-form saves.
+        const values={...before,...body};
+        const next={
+          beer_king:count(values.beer_king,'King'),
+          beer_tuborg:count(values.beer_tuborg,'Tuborg'),
+          beer_budweiser:count(values.beer_budweiser,'Budweiser'),
+          start_room:roomOrBlank(values.start_room,'Start room'),
+          continue_room:continueRooms(values.continue_room)
+        };
+        if(Object.keys(next).every(key=>next[key]===(before?.[key]??(key.startsWith('beer_')?0:'')))){
+          await client.query('COMMIT');
+          return {meta:before||next,changed:false};
+        }
 
         const {rows:savedRows}=await client.query(`
           INSERT INTO staff_daily_meta(
@@ -92,14 +109,14 @@ export async function POST(request){
         });
 
         await client.query('COMMIT');
-        return savedRows[0];
+        return {meta:savedRows[0],changed:true};
       }catch(error){
         await client.query('ROLLBACK');
         throw error;
       }
     });
 
-    return Response.json({ok:true,meta:saved});
+    return Response.json({ok:true,...saved});
   }catch(error){
     return Response.json({error:error.message||'Could not save daily details.'},{status:400});
   }

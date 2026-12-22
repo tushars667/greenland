@@ -1,3 +1,4 @@
+import { readRoomEvents } from '../../../../lib/staff-room-events.js';
 import { getStaffSession } from '../../../../lib/staff-auth.js';
 import { withStaffClient, validStaffHistoryDate } from '../../../../lib/staff-db.js';
 
@@ -26,23 +27,8 @@ export async function GET(request){
   }
 
   const data=await withStaffClient(async client=>{
-    const [events,meta]=await Promise.all([
-      client.query(`
-        SELECT
-          entity_key AS room_no,
-          action,
-          CASE
-            WHEN action='ROOM_LATE_CHECKIN' THEN after_data->>'late_checkin_serial_no'
-            ELSE after_data->>'serial_no'
-          END AS serial_no,
-          created_at
-        FROM staff_audit_logs
-        WHERE work_date=$1::date
-          AND entity_type='room'
-          AND action IN ('ROOM_HR','ROOM_NIGHT','ROOM_LATE_CHECKIN')
-          AND undone_at IS NULL
-        ORDER BY created_at ASC
-      `,[date]),
+    const [roomEvents,meta]=await Promise.all([
+      readRoomEvents(client,date),
       client.query(`
         SELECT beer_king,beer_tuborg,beer_budweiser
         FROM staff_daily_meta
@@ -50,13 +36,21 @@ export async function GET(request){
       `,[date])
     ]);
 
-    const actual=events.rows.filter(row=>row.action==='ROOM_HR'||row.action==='ROOM_NIGHT');
+    const events=roomEvents.map(row=>({
+      room_no:row.room_no,
+      action:row.action,
+      created_at:row.created_at,
+      serial_no:row.action==='ROOM_LATE_CHECKIN'
+        ? row.after_data?.late_checkin_serial_no
+        : row.after_data?.serial_no
+    }));
+    const actual=events.filter(row=>row.action==='ROOM_HR'||row.action==='ROOM_NIGHT');
 
     const actualKeys=new Set(
       actual.map(row=>`${row.room_no}:${row.serial_no||''}`)
     );
 
-    const pendingLate=events.rows.filter(row=>
+    const pendingLate=events.filter(row=>
       row.action==='ROOM_LATE_CHECKIN' &&
       row.serial_no &&
       !actualKeys.has(`${row.room_no}:${row.serial_no}`)

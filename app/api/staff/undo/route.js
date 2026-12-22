@@ -56,7 +56,7 @@ function comparable(type,row){
 async function lockUndoLog(client,{roomNo='',workDate=''}={}){
   if(roomNo){
     const {rows}=await client.query(`
-      SELECT *
+      SELECT *,to_char(work_date,'YYYY-MM-DD') AS hotel_date
       FROM staff_audit_logs
       WHERE reversible=true
         AND undone_at IS NULL
@@ -72,7 +72,7 @@ async function lockUndoLog(client,{roomNo='',workDate=''}={}){
   }
 
   const {rows}=await client.query(`
-    SELECT *
+    SELECT *,to_char(work_date,'YYYY-MM-DD') AS hotel_date
     FROM staff_audit_logs
     WHERE reversible=true
       AND undone_at IS NULL
@@ -82,16 +82,6 @@ async function lockUndoLog(client,{roomNo='',workDate=''}={}){
   `);
 
   return rows[0] || null;
-}
-
-function workDateText(value){
-  if(typeof value==='string') return value.slice(0,10);
-
-  if(value instanceof Date && !Number.isNaN(value.getTime())){
-    return value.toISOString().slice(0,10);
-  }
-
-  return String(value || '').slice(0,10);
 }
 
 export async function POST(request){
@@ -139,7 +129,8 @@ export async function POST(request){
 
         const before=log.before_data;
         const after=log.after_data;
-        const workDate=workDateText(log.work_date);
+        // A hotel date is a calendar day. Converting local midnight to UTC can subtract a day.
+        const workDate=log.hotel_date;
 
         if(!validWorkDate(workDate)){
           throw new Error('Undo record has an invalid work date.');

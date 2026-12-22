@@ -4,6 +4,10 @@ import { assertJsonRequest, assertSameOrigin } from '../../../../lib/security.js
 
 export const runtime='nodejs';
 
+function roomConflict(message){
+  return Object.assign(new Error(message),{status:409});
+}
+
 function roomSnapshot(row){
   if(!row) return null;
 
@@ -67,21 +71,40 @@ export async function POST(request){
       await client.query('BEGIN');
 
       try{
+        // FOR UPDATE alone cannot lock a room's first check-in of the day.
+        await client.query(
+          "SELECT pg_advisory_xact_lock($1::date - DATE '2000-01-01', $2::int)",
+          [workDate,roomNo]
+        );
         const {rows}=await client.query(`
-          SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by,updated_at
+          SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by,
+                 EXTRACT(EPOCH FROM updated_at)::text AS version
           FROM staff_room_day
           WHERE work_date=$1 AND room_no=$2
           FOR UPDATE
         `,[workDate,roomNo]);
 
         const before=roomSnapshot(rows[0] || null);
+        const occupied=before?.status==='HR'||before?.status==='NIGHT';
+        const serialNo=String(body.serialNo ?? '').trim();
+        const stayType=String(body.stayType || '').toUpperCase();
+
+        // A retry of the same save must never create another stay or undo entry.
+        if((action==='start' && occupied && before.status===stayType && before.serial_no===serialNo) ||
+           (action==='late_checkin' && before?.late_checkin && before.late_checkin_serial_no===serialNo)){
+          await client.query('COMMIT');
+          return before;
+        }
+
+        // A dialog left open on another device can refer to an earlier stay.
+        if('expectedVersion' in body && body.expectedVersion!==(rows[0]?.version??null)){
+          throw roomConflict(`Room ${roomNo} has changed. Check the refreshed chart and try again.`);
+        }
 
         if(action==='start'){
-          const stayType=String(body.stayType || '').toUpperCase();
-          const serialNo=String(body.serialNo ?? '').trim();
-
           if(!['HR','NIGHT'].includes(stayType)) throw new Error('Choose HR or NIGHT.');
           if(!/^\d+$/.test(serialNo)) throw new Error('Sr. No. must contain numbers only.');
+          if(occupied) throw roomConflict(`Room ${roomNo} is already occupied. Check out the current stay first.`);
 
           const keepLateCheckin=stayType==='HR' && Boolean(before?.late_checkin);
 
@@ -114,7 +137,6 @@ export async function POST(request){
         }
 
         if(action==='late_checkin'){
-          const serialNo=String(body.serialNo ?? '').trim();
           if(!/^\d+$/.test(serialNo)) throw new Error('Sr. No. must contain numbers only.');
 
           const after={
@@ -180,8 +202,8 @@ export async function POST(request){
         }
 
         if(action==='checkout'){
-          if(!before || !['HR','NIGHT'].includes(before.status)) {
-            throw new Error('Room is not currently occupied.');
+          if(!occupied) {
+            throw roomConflict('Room is not currently occupied.');
           }
 
           const after={
@@ -221,6 +243,6 @@ export async function POST(request){
 
     return Response.json({ok:true,result});
   }catch(error){
-    return Response.json({error:error.message || 'Room update failed.'},{status:400});
+    return Response.json({error:error.message || 'Room update failed.'},{status:error.status||400});
   }
 }

@@ -21,13 +21,13 @@ body{margin:0}
 .staff-btn.red{background:var(--staff-red);border-color:var(--staff-red)}
 .staff-btn:disabled{opacity:.4;cursor:not-allowed}
 .staff-scroll{width:100%;overflow-x:auto;overflow-y:visible}
-.staff-board{min-width:1240px;padding:22px;display:grid;grid-template-columns:150px 750px 300px;grid-template-rows:auto auto;gap:22px;align-items:start}
-.staff-date-rail{grid-column:1;grid-row:1 / span 2;border-left:5px solid var(--staff-green);padding:12px 0 0 15px;min-height:660px}
+.staff-board{min-width:1240px;padding:22px;display:grid;grid-template-columns:150px 750px 300px;grid-template-rows:auto auto auto;gap:14px 22px;align-items:start}
+.staff-date-rail{grid-column:1;grid-row:1 / span 3;border-left:5px solid var(--staff-green);padding:12px 0 0 15px;min-height:660px}
 .staff-date-label{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.12em;color:#69726e;margin-bottom:7px}
 .staff-date{width:126px;height:46px;border:1px solid var(--staff-line);border-radius:9px;background:#fff;padding:0 9px;font-weight:800;color:var(--staff-ink)}
 .staff-main{grid-column:2;grid-row:1}
-.staff-expenses{grid-column:3;grid-row:1 / span 2;border-right:5px solid var(--staff-green);padding-right:14px;min-height:660px}
-.staff-notes{grid-column:2;grid-row:2;margin-top:0}
+.staff-expenses{grid-column:3;grid-row:1 / span 3;border-right:5px solid var(--staff-green);padding-right:14px;min-height:660px}
+.staff-notes{grid-column:2;grid-row:3;margin-top:0}
 .staff-section-title{font-family:Georgia,"Times New Roman",serif;font-size:25px;font-weight:700;margin:0 0 14px;color:var(--staff-green-2)}
 .room-floor{display:grid;grid-template-columns:repeat(8,78px);gap:14px;margin-bottom:22px;align-items:center}
 .room-wrap{height:92px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px}
@@ -37,7 +37,7 @@ body{margin:0}
 .room-tag{height:16px;font-size:12px;font-weight:900;text-transform:lowercase;color:var(--staff-green)}
 .room-tag.co{text-transform:uppercase;color:#616a67}
 .staff-panel{background:#fff;border:1px solid var(--staff-line);border-radius:14px;padding:16px}
-.notes-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.notes-grid{display:grid;align-items:start;grid-template-columns:1fr 1fr;gap:18px}
 .simple-table{width:100%;border-collapse:collapse;table-layout:fixed}
 .simple-table th,.simple-table td{border:1px solid #e1e4e2;padding:0;height:40px}
 .simple-table th{height:38px;background:#f4f6f4;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#56615d}
@@ -45,7 +45,7 @@ body{margin:0}
 .simple-table input:focus{background:#f8fbf9;box-shadow:inset 0 0 0 2px #b5cfc6}
 .simple-table .guest-col{width:86px}
 .expense-note{width:auto}.expense-amount{width:96px}
-.staff-status{min-height:24px;margin-top:10px;font-size:12px;color:#5f6965}
+.staff-status{min-height:24px;font-size:12px;color:#5f6965}
 .staff-error{background:#fff0ee;color:#8d342d;border:1px solid #efc8c3;border-radius:9px;padding:10px 12px;margin-bottom:13px;font-weight:700}
 .staff-login{min-height:100vh;display:grid;place-items:center;padding:20px;background:linear-gradient(145deg,#0b392f,#155348 52%,#ede4d0 52%,#fffaf0)}
 .staff-login-card{width:min(420px,100%);background:#fff;border-radius:18px;padding:28px;box-shadow:0 24px 70px rgba(0,0,0,.2)}
@@ -590,7 +590,8 @@ body{margin:0}
   font-weight:800;
   white-space:nowrap;
 }
-.staff-mini-row input{
+.staff-mini-row input,
+.staff-mini-row textarea{
   width:100%;
   height:29px;
   border:0;
@@ -602,12 +603,60 @@ body{margin:0}
   font-size:11px;
   font-weight:900;
 }
-.staff-mini-row input:focus{
+.staff-mini-row input:focus:not(:read-only),
+.staff-mini-row textarea:focus:not(:read-only){
   background:#f7fbf9;
   box-shadow:inset 0 0 0 2px #b8d1c8;
 }
-.carry-card .staff-mini-row{
-  grid-template-columns:1fr 44px;
+.room-floor:last-child{margin-bottom:0}
+.staff-room-footer{
+  grid-row:2;
+  grid-column:1 / 3;
+  margin-left:20px;
+  display:flex;
+  align-items:center;
+  gap:18px;
+}
+.carry-card{
+  width:422px;
+  margin-top:0;
+}
+.carry-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  background:#eef3f0;
+}
+.carry-start{
+  grid-template-columns:82px 62px;
+  border-top:0;
+  border-left:1px solid #e2e7e4;
+}
+.carry-continue{
+  grid-template-columns:82px minmax(0,1fr);
+}
+.carry-continue textarea,.carry-print-value{
+  display:block;
+  padding:6px 9px;
+  height:auto;
+  min-height:29px;
+  field-sizing:content;
+  resize:vertical;
+  overflow-wrap:anywhere;
+  text-align:left;
+  font-size:12px;
+  line-height:17px;
+  font-weight:800;
+}
+.staff-mini-row :read-only:is(input,textarea){
+  cursor:default;
+  resize:none;
+}
+.staff-mini-row input[type=number]:read-only{
+  appearance:textfield;
+}
+.staff-mini-row input:read-only::-webkit-inner-spin-button{
+  display:none;
 }
 .notes-fixed-grid{
   grid-template-columns:minmax(0,1fr) 78px 108px!important;
@@ -618,4 +667,38 @@ body{margin:0}
 .staff-history-note{
   white-space:normal;
   line-height:1.25;
+}
+
+/* Only the PDF capture uses the heavier table borders. */
+.staff-print .staff-panel,
+.staff-print .staff-mini-card{
+  border:2px solid #23352e;
+}
+.staff-print .simple-table{
+  min-width:0;
+  border-collapse:separate;
+  border-spacing:0;
+}
+.staff-print .simple-table :is(th,td){border:0}
+.staff-print .simple-table :is(th,td):first-child{border-right:2px solid #23352e}
+.staff-print .simple-table th,
+.staff-print .simple-table tr:not(:last-child) td{border-bottom:2px solid #23352e}
+.staff-print .simple-table input,
+.staff-print .notes-fixed-cell input{height:38px}
+.staff-print .notes-fixed-header,
+.staff-print .staff-mini-row:not(.carry-start){
+  border-top:2px solid #23352e;
+}
+.staff-print .notes-fixed-header,
+.staff-print .notes-fixed-row:not(:last-child){
+  border-bottom:2px solid #23352e;
+}
+.staff-print .notes-fixed-header>div:not(:last-child),
+.staff-print .notes-fixed-cell:not(:last-child){
+  border-right:2px solid #23352e;
+}
+.staff-print .staff-mini-row input,
+.staff-print .carry-start,
+.staff-print .carry-print-value{
+  border-left:2px solid #23352e;
 }

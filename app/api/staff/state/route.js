@@ -1,3 +1,4 @@
+import { readRoomEvents } from '../../../../lib/staff-room-events.js';
 import { getStaffSession } from '../../../../lib/staff-auth.js';
 import { withStaffClient, validStaffHistoryDate, getUndoState, staffHistoryBounds, HOTEL_ROOMS } from '../../../../lib/staff-db.js';
 
@@ -8,7 +9,7 @@ function buildRoomVisits(rows){
 
   for(const row of rows){
     const roomNo=String(row.room_no||'');
-    if(!roomNo) continue;
+    if(!roomNo || row.action==='ROOM_LATE_CHECKIN') continue;
     if(!visits[roomNo]) visits[roomNo]=[];
 
     if(row.action==='ROOM_HR'||row.action==='ROOM_NIGHT'){
@@ -70,7 +71,8 @@ export async function GET(request){
   const data=await withStaffClient(async client=>{
     const [rooms,notes,expenses,roomLogs,meta,undo]=await Promise.all([
       client.query(`
-        SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by,updated_at
+        SELECT room_no,status,serial_no,late_checkin,late_checkin_serial_no,late_checkout,updated_by,updated_at,
+               EXTRACT(EPOCH FROM updated_at)::text AS version
         FROM staff_room_day
         WHERE work_date=$1::date
         ORDER BY room_no
@@ -87,15 +89,7 @@ export async function GET(request){
         WHERE work_date=$1::date
         ORDER BY slot
       `,[date]),
-      client.query(`
-        SELECT entity_key AS room_no,action,before_data,after_data,created_at
-        FROM staff_audit_logs
-        WHERE work_date=$1::date
-          AND entity_type='room'
-          AND action IN ('ROOM_HR','ROOM_NIGHT','ROOM_CHECKOUT')
-          AND undone_at IS NULL
-        ORDER BY created_at ASC
-      `,[date]),
+      readRoomEvents(client,date),
       client.query(`
         SELECT beer_king,beer_tuborg,beer_budweiser,start_room,continue_room,updated_by,updated_at
         FROM staff_daily_meta
@@ -111,7 +105,7 @@ export async function GET(request){
       history:staffHistoryBounds(),
       summary:{inUse,totalRooms:HOTEL_ROOMS.length},
       rooms:rooms.rows,
-      visits:buildRoomVisits(roomLogs.rows),
+      visits:buildRoomVisits(roomLogs),
       notes:notes.rows,
       expenses:expenses.rows,
       meta:meta.rows[0]||{

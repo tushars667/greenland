@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { drawDailyRegister } from './daily-register.js';
 
 const USERS=[
   ['rod_singh','Rod Singh'],['narendra','Narendra'],['kalu','Kalu'],['raju','Raju'],['krishan','Krishan'],['yash_vardhan','Yash Vardhan']
@@ -46,12 +47,20 @@ export default function StaffPage(){
   const [error,setError]=useState('');
   const [saving,setSaving]=useState('');
   const [modal,setModal]=useState(null);
+  const [roomBusy,setRoomBusy]=useState(false);
+  const roomPending=useRef(false);
+  const metaSave=useRef(Promise.resolve());
+  const stateRequest=useRef(0);
+  const isAdmin=session?.role==='admin';
 
   async function load(targetDate=date){
+    const request=++stateRequest.current;
     setError('');
+    await metaSave.current;
 
     const r=await fetch(`/api/staff/state?date=${encodeURIComponent(targetDate)}`,{cache:'no-store'});
 
+    if(request!==stateRequest.current)return;
     if(r.status===401){
       setSession(null);
       setChecking(false);
@@ -59,6 +68,7 @@ export default function StaffPage(){
     }
 
     const data=await r.json();
+    if(request!==stateRequest.current)return;
 
     if(!r.ok){
       setError(data.error||'Could not load.');
@@ -109,11 +119,16 @@ export default function StaffPage(){
   useEffect(()=>{
     if(!session)return;
 
+    let cancelled=false;
     const id=setInterval(async()=>{
+      if(roomPending.current)return;
+      const request=stateRequest.current;
       const r=await fetch(`/api/staff/state?date=${encodeURIComponent(date)}`,{cache:'no-store'}).catch(()=>null);
       if(!r||!r.ok)return;
 
       const data=await r.json();
+      if(cancelled || roomPending.current || request!==stateRequest.current)return;
+      if(session.role!=='admin')setDailyMeta(data.meta||emptyMeta());
       setHistory(data.history||{min:'',max:'',days:10,futureDays:30,operationalDate:''});
 
       const roomMap={};
@@ -124,7 +139,7 @@ export default function StaffPage(){
       setUndo(data.undo||null);
     },30000);
 
-    return()=>clearInterval(id);
+    return()=>{cancelled=true;clearInterval(id);};
   },[session,date]);
 
   async function login(userKey,password){
@@ -159,6 +174,8 @@ export default function StaffPage(){
   }
 
   function clickRoom(roomNo){
+    if(roomPending.current)return;
+    setError('');
     const current=rooms[roomNo]||null;
 
     if(current && ['HR','NIGHT'].includes(current.status)){
@@ -176,84 +193,40 @@ export default function StaffPage(){
     });
   }
 
-  async function sendRoomAction(payload){
-    setSaving('room');
+  async function sendRoomAction(action){
+    if(!modal || roomPending.current || (action==='undo' && !isAdmin))return;
+    // The ref closes the gap before React renders disabled buttons. Keep it
+    // until the fresh room state arrives, independent of note/expense saves.
+    roomPending.current=true;
+    setRoomBusy(true);
     setError('');
+    try{
+      const payload={date,roomNo:modal.roomNo};
+      if(action!=='undo'){
+        payload.action=action;
+        payload.expectedVersion=modal.current?.version??null;
+        if(action==='start'||action==='late_checkin')payload.serialNo=modal.serialNo;
+        if(action==='start')payload.stayType=modal.stayType;
+      }
 
-    const r=await fetch('/api/staff/room',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(payload)
-    });
+      const r=await fetch(action==='undo'?'/api/staff/undo':'/api/staff/room',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload)
+      });
+      const data=await readApiResponse(r);
 
-    const data=await r.json();
-
-    if(!r.ok){
-      setError(data.error||'Could not update room.');
-      setSaving('');
-      return false;
+      if(r.ok || r.status===409){
+        setModal(null);
+        await load(date);
+      }
+      if(!r.ok)setError(data.error||'Could not update room.');
+    }catch(error){
+      setError(error?.message||'Could not update room. Check the chart and try again.');
+    }finally{
+      roomPending.current=false;
+      setRoomBusy(false);
     }
-
-    setSaving('');
-    return true;
-  }
-
-  async function confirmRoom(){
-    if(!modal)return;
-
-    const isLate=modal.stayType==='LATE';
-
-    const ok=await sendRoomAction(
-      isLate
-        ? {
-            date,
-            roomNo:modal.roomNo,
-            action:'late_checkin',
-            serialNo:modal.serialNo
-          }
-        : {
-            date,
-            roomNo:modal.roomNo,
-            action:'start',
-            serialNo:modal.serialNo,
-            stayType:modal.stayType
-          }
-    );
-
-    if(!ok)return;
-
-    setModal(null);
-    await load(date);
-  }
-
-  async function checkoutRoom(){
-    if(!modal)return;
-
-    const ok=await sendRoomAction({
-      date,
-      roomNo:modal.roomNo,
-      action:'checkout'
-    });
-
-    if(!ok)return;
-
-    setModal(null);
-    await load(date);
-  }
-
-  async function markLateCheckout(){
-    if(!modal)return;
-
-    const ok=await sendRoomAction({
-      date,
-      roomNo:modal.roomNo,
-      action:'late_checkout'
-    });
-
-    if(!ok)return;
-
-    setModal(null);
-    await load(date);
   }
 
   async function saveNote(category,index,row){
@@ -310,34 +283,30 @@ export default function StaffPage(){
     setSaving('');
   }
 
-  async function saveDailyMeta(nextMeta){
-    setSaving('daily-meta');
+  function saveDailyMeta(key,previous){
+    if(!isAdmin)return;
     setError('');
-
-    const r=await fetch('/api/staff/daily-meta',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({
-        date,
-        ...nextMeta
-      })
-    });
-
-    const data=await r.json();
-
-    if(!r.ok){
-      setError(data.error||'Could not save daily details.');
-    }else if(data.meta){
-      setDailyMeta({
-        beer_king:Number(data.meta.beer_king||0),
-        beer_tuborg:Number(data.meta.beer_tuborg||0),
-        beer_budweiser:Number(data.meta.beer_budweiser||0),
-        start_room:data.meta.start_room||'',
-        continue_room:data.meta.continue_room||''
+    const value=dailyMeta[key];
+    const request=stateRequest.current;
+    // Queue rapid edits so that an older response cannot overwrite new input.
+    metaSave.current=metaSave.current.then(async()=>{
+      const r=await fetch('/api/staff/daily-meta',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({date,[key]:value})
       });
-    }
-
-    setSaving('');
+      const data=await readApiResponse(r);
+      if(!r.ok || !data.meta)throw new Error(data.error||'Could not save daily details.');
+      if(request!==stateRequest.current)return;
+      setDailyMeta(current=>current[key]===value
+        ? {...current,[key]:data.meta[key]??''}
+        : current);
+      if(data.changed)setUndo({action:'DAILY_META_SAVE'});
+    }).catch(error=>{
+      if(request!==stateRequest.current)return;
+      setDailyMeta(current=>current[key]===value?{...current,[key]:previous}:current);
+      setError(error.message||'Could not save daily details.');
+    });
   }
 
   async function readApiResponse(response){
@@ -361,6 +330,7 @@ export default function StaffPage(){
     setError('');
 
     try{
+      await metaSave.current;
       const r=await fetch('/api/staff/undo',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
@@ -382,35 +352,6 @@ export default function StaffPage(){
     }
   }
 
-  async function undoRoom(roomNo){
-    if(session?.role!=='admin')return;
-
-    setSaving('room-undo');
-    setError('');
-
-    try{
-      const r=await fetch('/api/staff/undo',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({date,roomNo})
-      });
-
-      const data=await readApiResponse(r);
-
-      if(!r.ok){
-        setError(data.error||'No room action available to undo.');
-        return;
-      }
-
-      setModal(null);
-      await load(date);
-    }catch(error){
-      setError(error?.message || 'Room undo request failed.');
-    }finally{
-      setSaving('');
-    }
-  }
-
   async function downloadDailyPdf(){
     if(session?.role!=='admin')return;
 
@@ -418,6 +359,7 @@ export default function StaffPage(){
     setError('');
 
     try{
+      await metaSave.current;
       const dataResponse=await fetch(`/api/staff/daily-report-data?date=${encodeURIComponent(date)}`,{
         cache:'no-store'
       });
@@ -428,28 +370,44 @@ export default function StaffPage(){
       }
 
       const html2canvas=(await import('html2canvas')).default;
-      const {PDFDocument,StandardFonts,rgb}=await import('pdf-lib');
+      const pdfLib=await import('pdf-lib');
 
       const target=document.querySelector('.staff-scroll');
       if(!target) throw new Error('Staff page could not be captured.');
 
+      const expensesPanel=target.querySelector('.staff-expenses');
+      const width=expensesPanel.offsetLeft+expensesPanel.offsetWidth+22;
       const canvas=await html2canvas(target,{
-        scale:1.25,
+        scale:2,
         useCORS:true,
         backgroundColor:'#f7f2e6',
-        width:target.scrollWidth,
-        height:target.scrollHeight,
-        windowWidth:target.scrollWidth,
+        width,
+        height:target.scrollHeight+8,
+        windowWidth:width,
         windowHeight:target.scrollHeight,
         scrollX:0,
         scrollY:0,
-        logging:false
+        logging:false,
+        onclone(doc,clone){
+          clone.scrollLeft=0;
+          const download=clone.querySelector('[data-pdf-button]');
+          if(download){
+            download.textContent='Download PDF';
+            download.disabled=false;
+          }
+          clone.classList.add('staff-print');
+          const field=clone.querySelector('.carry-continue textarea');
+          const list=doc.createElement('div');
+          list.className='carry-print-value';
+          list.textContent=field.value;
+          field.replaceWith(list);
+        }
       });
 
-      const pdf=await PDFDocument.create();
+      const pdf=await pdfLib.PDFDocument.create();
 
       // PAGE 1: actual screenshot of the current staff page.
-      const shot=await pdf.embedJpg(canvas.toDataURL('image/jpeg',0.76));
+      const shot=await pdf.embedJpg(canvas.toDataURL('image/jpeg',0.92));
       const page1=pdf.addPage([841.89,595.28]);
       const margin=16;
       const maxW=page1.getWidth()-margin*2;
@@ -465,105 +423,7 @@ export default function StaffPage(){
         height:h
       });
 
-      // PAGE 2: paper-register style table requested by the hotel.
-      const page2=pdf.addPage([595.28,841.89]);
-      const regular=await pdf.embedFont(StandardFonts.Helvetica);
-      const bold=await pdf.embedFont(StandardFonts.HelveticaBold);
-      const dark=rgb(0.08,0.16,0.12);
-      const green=rgb(0.06,0.29,0.22);
-      const line=rgb(0.70,0.73,0.71);
-
-      const draw=(value,x,y,size=9,font=regular,color=dark)=>{
-        page2.drawText(String(value??''),{x,y,size,font,color});
-      };
-
-      const prettyDate=value=>{
-        const [yy,mm,dd]=String(value).split('-').map(Number);
-        return new Intl.DateTimeFormat('en-IN',{
-          day:'numeric',
-          month:'long',
-          year:'numeric'
-        }).format(new Date(Date.UTC(yy,mm-1,dd)));
-      };
-
-      draw('HOTEL GREENLAND UDAIPUR',44,805,15,bold,green);
-      draw(`Daily Register - ${prettyDate(date)}`,44,785,10,bold,dark);
-
-      const entries=Array.isArray(report.entries)?report.entries:[];
-      const tableX=44;
-      const tableRight=551;
-      const col1=44;
-      const col2=165;
-      const col3=315;
-      const top=750;
-      const summaryTop=112;
-      const available=top-summaryTop-28;
-      const rowHeight=Math.max(6.5,Math.min(21,available/Math.max(entries.length,12)));
-      const fontSize=Math.max(6.2,Math.min(9,rowHeight*0.48));
-
-      // Header
-      page2.drawLine({start:{x:tableX,y:top},end:{x:tableRight,y:top},color:line,thickness:1});
-      page2.drawLine({start:{x:tableX,y:top-24},end:{x:tableRight,y:top-24},color:line,thickness:1});
-      page2.drawLine({start:{x:col1,y:top},end:{x:col1,y:summaryTop},color:line,thickness:1});
-      page2.drawLine({start:{x:col2,y:top},end:{x:col2,y:summaryTop},color:line,thickness:1});
-      page2.drawLine({start:{x:col3,y:top},end:{x:col3,y:summaryTop},color:line,thickness:1});
-      page2.drawLine({start:{x:tableRight,y:top},end:{x:tableRight,y:summaryTop},color:line,thickness:1});
-
-      draw('Sr. No.',col1+10,top-16,10,bold,dark);
-      draw('Room No.',col2+10,top-16,10,bold,dark);
-      draw('Payment',col3+10,top-16,10,bold,dark);
-
-      let y=top-24;
-
-      entries.forEach(entry=>{
-        const nextY=y-rowHeight;
-
-        page2.drawLine({
-          start:{x:tableX,y:nextY},
-          end:{x:tableRight,y:nextY},
-          color:line,
-          thickness:.45
-        });
-
-        draw(entry.serial_no||'',col1+10,nextY+Math.max(1.5,rowHeight*.28),fontSize,bold,dark);
-        draw(entry.room_no||'',col2+10,nextY+Math.max(1.5,rowHeight*.28),fontSize,bold,dark);
-        // Payment deliberately left blank.
-        y=nextY;
-      });
-
-      // Continue blank register lines to the summary area.
-      while(y-rowHeight>summaryTop){
-        const nextY=y-rowHeight;
-        page2.drawLine({
-          start:{x:tableX,y:nextY},
-          end:{x:tableRight,y:nextY},
-          color:line,
-          thickness:.35
-        });
-        y=nextY;
-      }
-
-      page2.drawLine({
-        start:{x:tableX,y:summaryTop},
-        end:{x:tableRight,y:summaryTop},
-        color:line,
-        thickness:1
-      });
-
-      // Bottom-right summary matching the paper layout.
-      const bx=365;
-      let by=92;
-
-      draw('Beer',bx,by,9,bold,dark);
-      draw(`King: ${report.beer?.king||0}`,bx+45,by,8.5,regular,dark);
-      by-=15;
-      draw(`Tuborg: ${report.beer?.tuborg||0}`,bx+45,by,8.5,regular,dark);
-      by-=15;
-      draw(`Budweiser: ${report.beer?.budweiser||0}`,bx+45,by,8.5,regular,dark);
-      by-=19;
-      draw(`Total Hourly: ${report.totals?.hourly||0}`,bx,by,9,bold,dark);
-      by-=15;
-      draw(`Night Room: ${report.totals?.night||0}`,bx,by,9,bold,dark);
+      await drawDailyRegister(pdf,report,date,pdfLib);
 
       const bytes=await pdf.save();
       const blob=new Blob([bytes],{type:'application/pdf'});
@@ -602,7 +462,7 @@ export default function StaffPage(){
           {session.role==='admin'&&
             <button
               className="staff-btn light"
-              disabled={!undo||saving==='undo'}
+              disabled={!undo||saving==='undo'||roomBusy}
               onClick={doUndo}
             >
               ↶ Undo
@@ -619,6 +479,7 @@ export default function StaffPage(){
             <button
               className="staff-btn light"
               disabled={saving==='pdf'}
+              data-pdf-button=""
               onClick={downloadDailyPdf}
             >
               {saving==='pdf'?'Making PDF…':'Download PDF'}
@@ -645,6 +506,7 @@ export default function StaffPage(){
           <input
             className="staff-date"
             type="date"
+            disabled={roomBusy}
             value={date}
             min={history.min||undefined}
             max={history.max||undefined}
@@ -661,19 +523,14 @@ export default function StaffPage(){
 
           <BeerTable
             meta={dailyMeta}
-            onChange={next=>setDailyMeta(next)}
-            onSave={saveDailyMeta}
-          />
-
-          <RoomCarryTable
-            meta={dailyMeta}
-            onChange={next=>setDailyMeta(next)}
+            editable={isAdmin}
+            onChange={setDailyMeta}
             onSave={saveDailyMeta}
           />
         </aside>
 
         <main className="staff-main">
-          {error&&<div className="staff-error">{error}</div>}
+          {error&&!modal&&<div className="staff-error" role="alert">{error}</div>}
 
           <h2 className="staff-section-title">Rooms</h2>
 
@@ -691,8 +548,19 @@ export default function StaffPage(){
             </div>
           )}
 
-          <div className="staff-status">{saving&&saving!=='pdf'?'Saving…':''}</div>
         </main>
+
+        <div className="staff-room-footer">
+          <RoomCarryTable
+            meta={dailyMeta}
+            editable={isAdmin}
+            onChange={setDailyMeta}
+            onSave={saveDailyMeta}
+          />
+          <div className="staff-status" role="status">
+            {roomBusy||(saving&&saving!=='pdf')?'Saving…':''}
+          </div>
+        </div>
 
         <aside className="staff-expenses">
           <h2 className="staff-section-title">Expenses</h2>
@@ -752,12 +620,13 @@ export default function StaffPage(){
       <RoomModal
         modal={modal}
         setModal={setModal}
-        saving={saving==='room'||saving==='room-undo'}
-        isAdmin={session.role==='admin'}
-        onConfirm={confirmRoom}
-        onCheckout={checkoutRoom}
-        onLateCheckout={markLateCheckout}
-        onUndoRoom={()=>undoRoom(modal.roomNo)}
+        saving={roomBusy}
+        error={error}
+        isAdmin={isAdmin}
+        onConfirm={()=>sendRoomAction(modal.stayType==='LATE'?'late_checkin':'start')}
+        onCheckout={()=>sendRoomAction('checkout')}
+        onLateCheckout={()=>sendRoomAction('late_checkout')}
+        onUndoRoom={()=>sendRoomAction('undo')}
       />
     }
   </div>
@@ -800,7 +669,23 @@ function Login({error,onLogin}){
   </div>
 }
 
-function BeerTable({meta,onChange,onSave}){
+function metaField(key,{meta,editable,onChange,onSave}){
+  return {
+    value:meta[key]??'',
+    readOnly:!editable,
+    onFocus:e=>{e.currentTarget.dataset.original=e.currentTarget.value;},
+    onChange:editable?e=>{
+      const value=e.target.value;
+      onChange({...meta,[key]:key==='start_room'?value.replace(/\D/g,''):value});
+    }:undefined,
+    onBlur:editable?e=>{
+      const previous=e.currentTarget.dataset.original;
+      if(e.currentTarget.value!==previous)onSave(key,previous);
+    }:undefined
+  };
+}
+
+function BeerTable(props){
   const items=[
     ['beer_king','King'],
     ['beer_tuborg','Tuborg'],
@@ -809,55 +694,39 @@ function BeerTable({meta,onChange,onSave}){
 
   return <div className="staff-mini-card">
     <div className="staff-mini-title">Beer</div>
-
     {items.map(([key,label])=>
-      <div className="staff-mini-row" key={key}>
+      <label className="staff-mini-row" key={key}>
         <span>{label}</span>
-        <input
-          type="number"
-          min="0"
-          max="999"
-          inputMode="numeric"
-          value={meta[key]??0}
-          onChange={e=>onChange({...meta,[key]:e.target.value})}
-          onBlur={()=>onSave(meta)}
-        />
-      </div>
+        <input type="number" min="0" max="999" inputMode="numeric" {...metaField(key,props)} />
+      </label>
     )}
   </div>
 }
 
-function RoomCarryTable({meta,onChange,onSave}){
-  function clean(value){
-    return String(value||'').replace(/\D/g,'').slice(0,3);
-  }
-
+function RoomCarryTable(props){
   return <div className="staff-mini-card carry-card">
-    <div className="staff-mini-title">Room Carry</div>
-
-    <div className="staff-mini-row">
-      <span>Start room</span>
-      <input
-        type="text"
-        inputMode="numeric"
-        maxLength={3}
-        value={meta.start_room||''}
-        onChange={e=>onChange({...meta,start_room:clean(e.target.value)})}
-        onBlur={()=>onSave(meta)}
-      />
+    <div className="carry-heading">
+      <div className="staff-mini-title">Room Carry</div>
+      <label className="staff-mini-row carry-start">
+        <span>Start room</span>
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={3}
+          {...metaField('start_room',props)}
+        />
+      </label>
     </div>
-
-    <div className="staff-mini-row">
+    <label className="staff-mini-row carry-continue">
       <span>Continue</span>
-      <input
-        type="text"
-        inputMode="numeric"
-        maxLength={3}
-        value={meta.continue_room||''}
-        onChange={e=>onChange({...meta,continue_room:clean(e.target.value)})}
-        onBlur={()=>onSave(meta)}
+      <textarea
+        aria-label="Continue"
+        rows={1}
+        spellCheck={false}
+        title="Separate room numbers with commas or spaces"
+        {...metaField('continue_room',props)}
       />
-    </div>
+    </label>
   </div>
 }
 
@@ -902,7 +771,7 @@ function Room({roomNo,state,visits,onClick}){
   </div>
 }
 
-function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateCheckout,onUndoRoom}){
+function RoomModal({modal,setModal,saving,error,isAdmin,onConfirm,onCheckout,onLateCheckout,onUndoRoom}){
   const checkout=modal.mode==='checkout';
 
   function updateSerial(value){
@@ -911,10 +780,11 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
 
   return <div
     className="staff-modal-backdrop"
-    onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}
+    onMouseDown={e=>{if(!saving&&e.target===e.currentTarget)setModal(null)}}
   >
     <div className="staff-modal">
       <h2 className="staff-modal-room">Room {modal.roomNo}</h2>
+      {error&&<div className="staff-error" role="alert">{error}</div>}
 
       {checkout ? <>
         <div style={{fontWeight:800,marginBottom:8}}>
@@ -946,7 +816,7 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
         }
 
         <div className="modal-actions">
-          <button className="staff-btn light" onClick={()=>setModal(null)}>Cancel</button>
+          <button className="staff-btn light" disabled={saving} onClick={()=>setModal(null)}>Cancel</button>
           <button className="staff-btn red" disabled={saving} onClick={onCheckout}>
             {saving?'Saving…':'Check Out'}
           </button>
@@ -962,6 +832,7 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
           <label>Sr. No.</label>
           <input
             autoFocus
+            disabled={saving}
             className="staff-input"
             type="text"
             inputMode="numeric"
@@ -978,6 +849,7 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
 
         <div className="stay-type-row three">
           <button
+            disabled={saving}
             className={`stay-type ${modal.stayType==='HR'?'selected':''}`}
             onClick={()=>setModal({...modal,stayType:'HR'})}
           >
@@ -985,6 +857,7 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
           </button>
 
           <button
+            disabled={saving}
             className={`stay-type ${modal.stayType==='NIGHT'?'selected':''}`}
             onClick={()=>setModal({...modal,stayType:'NIGHT'})}
           >
@@ -992,6 +865,7 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
           </button>
 
           <button
+            disabled={saving}
             className={`stay-type late ${modal.stayType==='LATE'?'selected':''}`}
             onClick={()=>setModal({...modal,stayType:'LATE'})}
           >
@@ -1000,7 +874,7 @@ function RoomModal({modal,setModal,saving,isAdmin,onConfirm,onCheckout,onLateChe
         </div>
 
         <div className="modal-actions">
-          <button className="staff-btn light" onClick={()=>setModal(null)}>Cancel</button>
+          <button className="staff-btn light" disabled={saving} onClick={()=>setModal(null)}>Cancel</button>
           <button className="staff-btn" disabled={saving||!modal.serialNo.trim()} onClick={onConfirm}>
             {saving?'Saving…':modal.stayType==='LATE'?'Mark Late Check-in':'Confirm'}
           </button>
