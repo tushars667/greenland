@@ -1,3 +1,4 @@
+import { requireOnlineBooking } from '../../../../lib/website.js';
 import crypto from 'crypto';
 import { withClient, ensureSchema, expireOldHolds } from '../../../../lib/db.js';
 import { quoteRoom, getBreakfastPrice } from '../../../../lib/pricing.js';
@@ -48,6 +49,7 @@ export async function POST(request) {
     bookingId=crypto.randomUUID();
 
     const created = await withClient(async client => {
+      await requireOnlineBooking(client);
       await ensureSchema(client);
       await enforceRateLimit(client, request, {
         action:'booking-create-ip', limit:6, windowSeconds:15*60,

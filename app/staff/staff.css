@@ -546,7 +546,7 @@ body{margin:0}
 
 /* Staff operations V3 */
 .staff-top{
-  grid-template-columns:180px minmax(220px,1fr) 610px;
+  grid-template-columns:244px minmax(220px,1fr) 610px;
 }
 .staff-top-right{
   gap:7px;

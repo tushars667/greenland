@@ -1,3 +1,4 @@
+import { requireOnlineBooking } from '../../../lib/website.js';
 import { withClient, ensureSchema, expireOldHolds } from '../../../lib/db.js';
 import { quoteRoom, getBreakfastPrice } from '../../../lib/pricing.js';
 import { enforceRateLimit, safeApiError } from '../../../lib/security.js';
@@ -15,6 +16,7 @@ export async function GET(request) {
     };
 
     const data = await withClient(async client => {
+      await requireOnlineBooking(client);
       await ensureSchema(client);
       await enforceRateLimit(client, request, {
         action:'availability', limit:120, windowSeconds:60,

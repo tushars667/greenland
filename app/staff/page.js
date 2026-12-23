@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import WebsiteSwitch from './WebsiteSwitch.js';
 import { drawDailyRegister } from './daily-register.js';
 
 const USERS=[
@@ -468,6 +469,7 @@ export default function StaffPage(){
               ↶ Undo
             </button>
           }
+          {isAdmin && session.key==='yash_vardhan' && <WebsiteSwitch/>}
         </div>
 
         <div className="staff-ganesh">|| श्री गणेश ||</div>
